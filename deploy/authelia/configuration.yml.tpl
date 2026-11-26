@@ -49,8 +49,8 @@ session:
   expiration: '1h'
   cookies:
     - domain: '__GRIST_HOST__'
-      authelia_url: 'https://__GRIST_HOST__:__GRIST_PORT__/authelia'
-      default_redirection_url: 'https://__GRIST_HOST__:__GRIST_PORT__'
+      authelia_url: '__PUBLIC_URL__/authelia'
+      default_redirection_url: '__PUBLIC_URL__'
 
 storage:
   encryption_key: '__STORAGE_KEY__'
@@ -97,7 +97,7 @@ __OIDC_JWKS_KEY_PEM__
         access_token_signed_response_alg: 'RS256'
         audience:
           - 'grist-mcp'
-          - 'https://__GRIST_HOST__:__GRIST_PORT__'
+          - '__PUBLIC_URL__'
         requested_audience_mode: 'implicit'
         redirect_uris:
           - 'http://127.0.0.1:9999/callback'

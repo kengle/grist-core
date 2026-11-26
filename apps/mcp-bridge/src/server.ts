@@ -10,9 +10,20 @@ import { FastMCP, type RequestVerifier } from '@prefecthq/fastmcp-ts/server';
 import { createServer, request as httpRequest } from 'node:http';
 import { z } from 'zod';
 
+/** An address the bridge advertises to clients; a guessed default would point them elsewhere. */
+function requiredEnv(name: string): string {
+    const value = process.env[name];
+    if (!value) {
+        throw new Error(`${name} must be set: the bridge hands it to MCP clients and cannot invent it`);
+    }
+    return value.replace(/\/+$/, '');
+}
+
 const GRIST_API_BASE = (process.env.GRIST_API_BASE ?? 'http://127.0.0.1:8484/api').replace(/\/+$/, '');
-const MCP_RESOURCE_URL = (process.env.MCP_RESOURCE_URL ?? 'https://grist.localhost:8080').replace(/\/+$/, '');
-const AUTH_SERVER = process.env.AUTH_SERVER ?? 'https://grist.localhost:8080/authelia';
+const MCP_RESOURCE_URL = requiredEnv('MCP_RESOURCE_URL');
+const AUTH_SERVER = requiredEnv('AUTH_SERVER');
+/** Host header the bridge is reached under; Caddy forwards it unchanged. */
+const RESOURCE_HOSTNAME = new URL(MCP_RESOURCE_URL).hostname;
 const PUBLIC_PORT = Number(process.env.BRIDGE_PORT ?? 8765);
 const INTERNAL_PORT = Number(process.env.BRIDGE_INTERNAL_PORT ?? 8766);
 const INTERNAL_HOST = '127.0.0.1';
@@ -87,7 +98,7 @@ const server = new FastMCP({
     auth: verifier,
     // Only reachable from inside the container and through Caddy; allow their Host headers.
     dnsRebinding: {
-        allowedHosts: ['grist.localhost', '127.0.0.1', 'localhost'],
+        allowedHosts: [RESOURCE_HOSTNAME, '127.0.0.1', 'localhost'],
     },
 });
 
@@ -452,18 +463,20 @@ const front = createServer((req, res) => {
         return;
     }
 
+    // Anything else is not ours: say so before asking for a token, so a wrong path is
+    // not reported as an authentication problem.
+    if (!path.startsWith('/mcp')) {
+        res.writeHead(404, { 'Content-Type': 'text/plain' });
+        res.end('Not found');
+        return;
+    }
+
     if (!req.headers.authorization) {
         res.writeHead(401, {
             'WWW-Authenticate': `Bearer resource_metadata="${RESOURCE_METADATA}"`,
             'Content-Type': 'text/plain',
         });
         res.end('Missing Authorization: Bearer <token>');
-        return;
-    }
-
-    if (!path.startsWith('/mcp')) {
-        res.writeHead(404, { 'Content-Type': 'text/plain' });
-        res.end('Not found');
         return;
     }
 

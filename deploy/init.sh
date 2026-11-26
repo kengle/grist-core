@@ -104,6 +104,7 @@ GRIST_OIDC_AUDIENCE=$PUBLIC_URL
 GRIST_OIDC_EMAIL_CLAIM=email
 GRIST_API_BASE=http://127.0.0.1:8484/api
 MCP_RESOURCE_URL=$PUBLIC_URL
+AUTH_SERVER=$PUBLIC_URL/authelia
 EOF
 
 # Authelia: render configuration.yml from the template, filling in fresh secrets.
@@ -126,7 +127,7 @@ else
     sed \
         -e "s|__BASE_DN__|$BASE_DN|g" \
         -e "s|__GRIST_HOST__|$GRIST_SITE_DOMAIN|g" \
-        -e "s|__GRIST_PORT__|$PUBLIC_PORT|g" \
+        -e "s|__PUBLIC_URL__|$PUBLIC_URL|g" \
         -e "s|__JWT_SECRET__|$JWT_SECRET|g" \
         -e "s|__SESSION_SECRET__|$SESSION_SECRET|g" \
         -e "s|__STORAGE_KEY__|$STORAGE_KEY|g" \

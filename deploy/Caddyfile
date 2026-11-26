@@ -12,6 +12,13 @@
 	handle /.well-known/oauth-protected-resource {
 		reverse_proxy grist:8765
 	}
+	# RFC 8414: the authorization-server metadata of the issuer <site>/authelia. Authelia
+	# only answers its own discovery path, so this one path is rewritten there; the rest of
+	# /.well-known stays closed instead of being opened wholesale.
+	handle /.well-known/oauth-authorization-server* {
+		rewrite * /authelia/.well-known/openid-configuration
+		reverse_proxy authelia:9091
+	}
 	# First-run setup: Grist's own boot key is the gate here, so no forward_auth.
 	handle /boot* {
 		reverse_proxy grist:8484

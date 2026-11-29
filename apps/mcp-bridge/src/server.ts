@@ -1,42 +1,26 @@
 /**
  * MCP bridge in front of the Grist REST API.
  *
- * The caller's `Authorization` header is forwarded upstream verbatim. The token is never
- * validated, refreshed or stored here: Grist decides who it belongs to, and what that user
- * may do. Every tool maps onto one Grist REST endpoint.
+ * The caller's Grist API key is forwarded as `Authorization: Bearer <key>`. The bridge does
+ * not validate it: Grist resolves the key to a user and enforces that user's permissions.
+ * Every tool maps onto one Grist REST endpoint.
  */
 
 import { FastMCP, type RequestVerifier } from '@prefecthq/fastmcp-ts/server';
-import { createServer, request as httpRequest } from 'node:http';
 import { z } from 'zod';
 
-/** An address the bridge advertises to clients; a guessed default would point them elsewhere. */
-function requiredEnv(name: string): string {
-    const value = process.env[name];
-    if (!value) {
-        throw new Error(`${name} must be set: the bridge hands it to MCP clients and cannot invent it`);
-    }
-    return value.replace(/\/+$/, '');
-}
-
 const GRIST_API_BASE = (process.env.GRIST_API_BASE ?? 'http://127.0.0.1:8484/api').replace(/\/+$/, '');
-const MCP_RESOURCE_URL = requiredEnv('MCP_RESOURCE_URL');
-const AUTH_SERVER = requiredEnv('AUTH_SERVER');
 /** Host header the bridge is reached under; Caddy forwards it unchanged. */
-const RESOURCE_HOSTNAME = new URL(MCP_RESOURCE_URL).hostname;
-const PUBLIC_PORT = Number(process.env.BRIDGE_PORT ?? 8765);
-const INTERNAL_PORT = Number(process.env.BRIDGE_INTERNAL_PORT ?? 8766);
-const INTERNAL_HOST = '127.0.0.1';
-const METADATA_PATH = '/.well-known/oauth-protected-resource';
-const RESOURCE_METADATA = `${MCP_RESOURCE_URL}${METADATA_PATH}`;
+const RESOURCE_HOSTNAME = new URL(process.env.APP_HOME_URL ?? 'http://grist.localhost/').hostname;
+const BRIDGE_PORT = Number(process.env.BRIDGE_PORT ?? 8765);
 const MAX_ERROR_BODY = 500;
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
-/** The bearer token of the call being handled, filled by the verifier below. */
+/** The API key of the call being handled, filled by the verifier below. */
 function currentToken(server: FastMCP): string {
     const token = server.getContext().auth?.token;
     if (!token) {
-        throw new Error('Missing Authorization: Bearer <token>');
+        throw new Error('Missing Authorization: Bearer <Grist API key>');
     }
     return token;
 }
@@ -82,11 +66,12 @@ async function upstream(
     return text;
 }
 
-const verifier: RequestVerifier = {
+/** FastMCP gives verifiers the full Authorization header; tools only need the raw key. */
+const apiKeyVerifier: RequestVerifier = {
     async verifyRequest(request) {
         const match = request.headers.get('authorization')?.match(/^Bearer\s+(\S+)$/i);
         if (!match) {
-            throw new Error('Missing Authorization: Bearer <token>');
+            throw new Error('Missing Authorization: Bearer <Grist API key>');
         }
         return { token: match[1]!, scopes: [], claims: {} };
     },
@@ -95,8 +80,8 @@ const verifier: RequestVerifier = {
 const server = new FastMCP({
     name: 'grist',
     version: '0.2.0',
-    auth: verifier,
-    // Only reachable from inside the container and through Caddy; allow their Host headers.
+    auth: apiKeyVerifier,
+    // Only reachable through Caddy; allow its Host header.
     dnsRebinding: {
         allowedHosts: [RESOURCE_HOSTNAME, '127.0.0.1', 'localhost'],
     },
@@ -450,49 +435,4 @@ server.tool(
     async ({ doc_id, webhook_id }) => upstream(server, 'DELETE', `/docs/${doc_id}/webhooks/${webhook_id}`),
 );
 
-/**
- * The public listener: the metadata document, a 401 without a bearer token, and a
- * pass-through to the library's own listener for everything under /mcp.
- */
-const front = createServer((req, res) => {
-    const path = (req.url ?? '/').split('?')[0] ?? '/';
-
-    if (path === METADATA_PATH) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ resource: MCP_RESOURCE_URL, authorization_servers: [AUTH_SERVER] }));
-        return;
-    }
-
-    // Anything else is not ours: say so before asking for a token, so a wrong path is
-    // not reported as an authentication problem.
-    if (!path.startsWith('/mcp')) {
-        res.writeHead(404, { 'Content-Type': 'text/plain' });
-        res.end('Not found');
-        return;
-    }
-
-    if (!req.headers.authorization) {
-        res.writeHead(401, {
-            'WWW-Authenticate': `Bearer resource_metadata="${RESOURCE_METADATA}"`,
-            'Content-Type': 'text/plain',
-        });
-        res.end('Missing Authorization: Bearer <token>');
-        return;
-    }
-
-    const proxy = httpRequest(
-        { host: INTERNAL_HOST, port: INTERNAL_PORT, method: req.method, path: req.url, headers: req.headers },
-        (upstreamResponse) => {
-            res.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
-            upstreamResponse.pipe(res);
-        },
-    );
-    proxy.on('error', () => {
-        if (!res.headersSent) { res.writeHead(502, { 'Content-Type': 'text/plain' }); }
-        res.end('Bad gateway');
-    });
-    req.pipe(proxy);
-});
-
-await server.run({ transport: 'http', host: INTERNAL_HOST, port: INTERNAL_PORT });
-front.listen(PUBLIC_PORT, '0.0.0.0');
+await server.run({ transport: 'http', host: '0.0.0.0', port: BRIDGE_PORT });

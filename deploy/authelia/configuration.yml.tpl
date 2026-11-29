@@ -1,6 +1,6 @@
 ---
-# Authelia as the OpenID Connect provider and the forward-auth portal for this deployment.
-# Replace every <REPLACE_WITH_...> value; see README.md for how they are generated.
+# Authelia as the forward-auth portal for this deployment.
+# Placeholders are filled by init.sh.
 theme: 'auto'
 server:
   # Mounted under a path; Caddy keeps the /authelia prefix when proxying.
@@ -60,54 +60,3 @@ storage:
 notifier:
   filesystem:
     filename: '/config/notifications.txt'
-
-identity_providers:
-  oidc:
-    # The key is authorize_code, NOT authorization_code; the latter stops startup.
-    lifespans:
-      access_token: '24h'
-      id_token: '24h'
-      refresh_token: '30d'
-      authorize_code: '5m'
-    hmac_secret: '__OIDC_HMAC_SECRET__'
-    jwks:
-      - key_id: 'grist-mcp'
-        algorithm: 'RS256'
-        use: 'sig'
-        key: |
-__OIDC_JWKS_KEY_PEM__
-    # Grist verifies access tokens with these; every claim below must stay in place.
-    claims_policies:
-      grist:
-        id_token:
-          - 'email'
-        access_token:
-          - 'email'
-    clients:
-      - client_id: 'grist-mcp'
-        client_name: 'Grist MCP'
-        # Hex only: base64 may contain '+', which breaks the Basic auth header.
-        client_secret: '__OIDC_CLIENT_SECRET__'
-        public: false
-        authorization_policy: 'one_factor'
-        consent_mode: 'pre-configured'
-        pre_configured_consent_duration: '1M'
-        claims_policy: 'grist'
-        token_endpoint_auth_method: 'client_secret_basic'
-        access_token_signed_response_alg: 'RS256'
-        audience:
-          - 'grist-mcp'
-          - '__PUBLIC_URL__'
-        requested_audience_mode: 'implicit'
-        redirect_uris:
-          - 'http://127.0.0.1:9999/callback'
-        response_types:
-          - 'code'
-        grant_types:
-          - 'authorization_code'
-          - 'refresh_token'
-        scopes:
-          - 'openid'
-          - 'email'
-          - 'profile'
-          - 'offline_access'

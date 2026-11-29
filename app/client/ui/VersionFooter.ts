@@ -73,15 +73,6 @@ function buildVersionPopup(): DomContents {
     ),
     isCommunity || deploymentType === "enterprise" ?
       cssPopupLinks(buildReleaseNotesLink()) : null,
-    isCommunity ?
-      [
-        cssPopupDivider(),
-        cssPopupBody(
-          dom("div", t("Not the full edition")),
-          dom("div", t("Only community support")),
-        ),
-        cssPopupLinks(buildEditionComparisonLink()),
-      ] : null,
     testId("version-footer-popup"),
   );
 }
@@ -91,18 +82,6 @@ function buildReleaseNotesLink(): DomContents {
     t("Release notes") + " →",
     {
       href: `${commonUrls.githubGristCore}/releases/tag/v${version.version}`,
-      target: "_blank",
-      rel: "noopener noreferrer",
-    },
-    testId("version-footer-popup-link"),
-  );
-}
-
-function buildEditionComparisonLink(): DomContents {
-  return cssPopupLink(
-    t("Compare editions") + " →",
-    {
-      href: commonUrls.editionComparison,
       target: "_blank",
       rel: "noopener noreferrer",
     },
@@ -185,17 +164,6 @@ const cssPopupVersion = styled("div", `
   color: ${components.lightText};
   margin-top: 2px;
   word-break: break-all;
-`);
-
-const cssPopupDivider = styled("div", `
-  height: 1px;
-  background-color: ${components.menuBorder};
-  margin: 10px -14px;
-`);
-
-const cssPopupBody = styled("div", `
-  font-size: ${vars.smallFontSize};
-  line-height: 1.6;
 `);
 
 const cssPopupLinks = styled("div", `

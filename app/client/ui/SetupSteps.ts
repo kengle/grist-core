@@ -7,7 +7,6 @@ import { makeT } from "app/client/lib/localization";
 import { AppModel } from "app/client/models/AppModel";
 import { getAutomationsStatus } from "app/client/ui/FeatureStatus";
 import { SetupFeatureId, SetupStepId } from "app/common/Config";
-import { isFullEditionDeployment } from "app/common/gristUrls";
 import { getGristConfig } from "app/common/urlUtils";
 
 const t = makeT("SetupSteps");
@@ -43,15 +42,12 @@ export function setupFeatureName(id: SetupFeatureId): string {
 /**
  * The setup steps, in the order an admin would tackle them, `done` read from the page config.
  *
- * "full-grist" (edition) and "automations-plan" are separate: any full edition (enterprise or
- * SaaS) satisfies the edition step, while automations is an extra plan feature on top — so only
- * the automations feature needs the plan step.
+ * The edition step is gone in this fork: it runs the community edition only, so there is no
+ * edition to choose and no full edition for a feature to wait on.
  */
 export function computeSetupSteps(appModel: AppModel): SetupStep[] {
-  const { deploymentType, notifierEnabled, redisAvailable, assistant } = getGristConfig();
+  const { notifierEnabled, redisAvailable, assistant } = getGristConfig();
   return [
-    { id: "full-grist", label: setupStepLabel("full-grist"),
-      done: isFullEditionDeployment(deploymentType), adminItem: "edition" },
     { id: "automations-plan", label: setupStepLabel("automations-plan"),
       done: getAutomationsStatus(appModel) === "available" },
     { id: "email", label: setupStepLabel("email"),
@@ -68,10 +64,10 @@ export function computeSetupSteps(appModel: AppModel): SetupStep[] {
  * notifications card's gate so they can't disagree.
  */
 export const setupFeatureNeeds: Record<SetupFeatureId, SetupStepId[]> = {
-  automations: ["full-grist", "automations-plan", "email"],
-  invites: ["full-grist", "email"],
-  notifications: ["full-grist", "email", "redis"],
-  assistant: ["full-grist", "ai"],
+  automations: ["automations-plan", "email"],
+  invites: ["email"],
+  notifications: ["email", "redis"],
+  assistant: ["ai"],
 };
 
 /** Whether every step the given feature needs is done. */

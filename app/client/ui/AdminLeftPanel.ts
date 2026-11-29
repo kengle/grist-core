@@ -7,9 +7,7 @@ import { PageSidePanel } from "app/client/ui/PagePanels";
 import { infoTooltip } from "app/client/ui/tooltips";
 import { theme } from "app/client/ui2018/cssVars";
 import { IconName } from "app/client/ui2018/IconList";
-import { cssLink } from "app/client/ui2018/links";
 import { AdminPanelPage } from "app/common/gristUrls";
-import { commonUrls } from "app/common/gristUrls";
 import { getAdminConfig } from "app/common/urlUtils";
 
 import { Computed, dom, DomContents, MultiHolder, Observable, styled } from "grainjs";
@@ -93,22 +91,13 @@ export function buildAdminLeftPanel(
         ),
       ) : null,
       css.cssSectionHeader(css.cssSectionHeaderText(pageNames.adminControls),
-        (adminControlsAvailable ?
-          infoTooltip("adminControls", { popupOptions: { placement: "bottom-start" } }) :
-          css.cssPill(t("Enterprise"), testId("enterprise-tag"))
-        ),
+        adminControlsAvailable ?
+          infoTooltip("adminControls", { popupOptions: { placement: "bottom-start" } }) : null,
       ),
       buildPageEntry("users", "AddUser", adminControlsAvailable),
       buildPageEntry("orgs", "Public", adminControlsAvailable),
       buildPageEntry("workspaces", "Board", adminControlsAvailable),
       buildPageEntry("docs", "Page", adminControlsAvailable),
-      (adminControlsAvailable ? null :
-        cssPanelLink(cssLearnMoreLink(
-          { href: commonUrls.helpAdminControls, target: "_blank" },
-          t("Learn more"), css.cssPageIcon("FieldLink"),
-          testId("learn-more"),
-        ))
-      ),
     ),
   );
 
@@ -120,19 +109,6 @@ export function buildAdminLeftPanel(
     header: dom.create(AppHeader, appModel),
   };
 }
-
-const cssPanelLink = styled("div", `
-  margin: 8px 24px;
-  .${css.cssTools.className}-collapsed > & {
-    visibility: hidden;
-  }
-`);
-
-const cssLearnMoreLink = styled(cssLink, `
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-`);
 
 const cssApplyChangesEntry = styled(css.cssPageEntry, `
   color: ${theme.dangerText};

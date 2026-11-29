@@ -1,7 +1,6 @@
 import { makeT } from "app/client/lib/localization";
 import { BaseUrlSection } from "app/client/ui/BaseUrlSection";
 import { DraftChangesManager } from "app/client/ui/DraftChanges";
-import { EditionSection, editionSwitchModal } from "app/client/ui/EditionSection";
 import { ApplyResult, quickSetupContinueButton, QuickSetupSection } from "app/client/ui/QuickSetupContinueButton";
 import { quickSetupStepHeader } from "app/client/ui/QuickSetupStepHeader";
 import { cssQuickSetupCard } from "app/client/ui/SettingsLayout";
@@ -12,13 +11,11 @@ const t = makeT("QuickSetupServerStep");
 const testId = makeTestId("test-quick-setup-");
 
 /**
- * First step of QuickSetup: Base URL + Edition. Collects draft changes
- * across two sections and applies them in a single batch via the shared
- * QuickSetup continue button.
+ * First step of QuickSetup: the base URL. The edition picker that used to sit beside it is gone
+ * in this fork, which runs the community edition only.
  *
- * Implements {@link QuickSetupSection} directly -- the step is itself
- * the unit the QuickSetup continue button drives, just composed of two
- * underlying sections via {@link DraftChangesManager}.
+ * Implements {@link QuickSetupSection} directly -- the step is itself the unit the QuickSetup
+ * continue button drives, composed of the section via {@link DraftChangesManager}.
  */
 export class QuickSetupServerStep extends Disposable implements QuickSetupSection {
   public canProceed: Computed<boolean>;
@@ -26,36 +23,23 @@ export class QuickSetupServerStep extends Disposable implements QuickSetupSectio
   public isApplying: Observable<boolean>;
 
   private _baseUrl = BaseUrlSection.create(this);
-  private _edition = EditionSection.create(this);
   private _drafts = DraftChangesManager.create(this);
 
   constructor(private _onComplete: () => void) {
     super();
     this._drafts.addSection(this._baseUrl);
-    this._drafts.addSection(this._edition);
-    this.canProceed = Computed.create(this, use =>
-      use(this._baseUrl.canProceed) && use(this._edition.canProceed),
-    );
+    this.canProceed = Computed.create(this, use => use(this._baseUrl.canProceed));
     this.isDirty = this._drafts.hasDraftChanges;
     this.isApplying = this._drafts.isApplying;
   }
 
-  /** Pre-confirm message when the user hasn't yet confirmed URL/edition. */
+  /** Pre-confirm message when the user hasn't confirmed the URL yet. */
   public customLabel(use: UseCBOwner): string | null {
-    const urlOk = use(this._baseUrl.canProceed);
-    const edOk = use(this._edition.canProceed);
-    if (!urlOk && !edOk) { return t("Confirm base URL and edition to continue"); }
-    if (!urlOk) { return t("Confirm base URL to continue"); }
-    if (!edOk) { return t("Confirm edition to continue"); }
-    return null;
+    return use(this._baseUrl.canProceed) ? null : t("Confirm base URL to continue");
   }
 
   public async apply(): Promise<ApplyResult> {
-    const editionSwitch = this._edition.pendingEditionSwitch();
-    const applying = this._drafts.applyAll();
-    return editionSwitch ?
-      editionSwitchModal(applying) :
-      applying;
+    return this._drafts.applyAll();
   }
 
   public buildDom(): DomContents {
@@ -63,15 +47,11 @@ export class QuickSetupServerStep extends Disposable implements QuickSetupSectio
       quickSetupStepHeader({
         icon: "Home",
         title: t("Server"),
-        description: t("Set your server's base URL and choose which edition of Grist to run."),
+        description: t("Set the URL where users and integrations reach this Grist server."),
       }),
       cssQuickSetupCard(
         cssStepSectionTitle(t("Base URL")),
         this._baseUrl.buildWizardDom(),
-      ),
-      cssQuickSetupCard(
-        cssStepSectionTitle(t("Edition")),
-        this._edition.buildWizardDom(),
       ),
       quickSetupContinueButton(this, () => this._onComplete(), testId("server-continue")),
     );

@@ -130,9 +130,16 @@ const _admins: Probe = {
 const _webSocketsProbe: Probe = {
   id: "websockets",
   name: "Can we open a websocket with the server",
-  apply: async (server, req) => {
+  // Dial the internal URL, the same one the health-check probe uses. Reaching the server
+  // through its public URL would mean the container resolving its own hostname and looping
+  // back through the edge proxy, which fails wherever that name resolves to loopback (a
+  // hosts entry, a container DNS mirror) or where the proxy's certificate is not trusted
+  // inside the container. That reports a fault for a working setup. Without
+  // APP_HOME_INTERNAL_URL set, getHomeInternalUrl() falls back to the public URL, so the
+  // old behaviour is kept for deployments that never configured one.
+  apply: async (server) => {
     return new Promise((resolve) => {
-      const url = new URL(server.getHomeUrl(req));
+      const url = new URL(server.getHomeInternalUrl());
       url.protocol = (url.protocol === "https:") ? "wss:" : "ws:";
       const ws = new WS.WebSocket(url.href);
       const details: Record<string, any> = {

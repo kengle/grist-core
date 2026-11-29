@@ -246,7 +246,7 @@ export const cssFadeUpSubHeading = styled("div", `
   ${fadeUp("0.16s")}
 `);
 
-// --- Shared styles for section components (BaseUrlSection, PermissionsSetupSection, etc.) ---
+// --- Shared styles for section components (BaseUrlSection, EditionSection, etc.) ---
 
 /** Flex column container for section content. */
 export const cssSectionContainer = styled("div", `

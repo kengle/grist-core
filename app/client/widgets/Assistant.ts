@@ -12,14 +12,15 @@ import { getLoginOrSignupUrl } from "app/client/lib/urlUtils";
 import { AppModel } from "app/client/models/AppModel";
 import { ChatHistory, ChatMessage, ChatMessageError } from "app/client/models/ChatHistory";
 import { constructUrl, urlState } from "app/client/models/gristUrlState";
+import { showEnterpriseToggle } from "app/client/ui/ActivationPage";
 import { buildCodeHighlighter } from "app/client/ui/CodeHighlight";
 import { autoGrow } from "app/client/ui/forms";
 import { sanitizeHTML } from "app/client/ui/sanitizeHTML";
 import { createUserImage } from "app/client/ui/UserImage";
 import { bigPrimaryButtonLink, primaryButton, textButton } from "app/client/ui2018/buttons";
-import { theme, vars } from "app/client/ui2018/cssVars";
+import { colors, theme, vars } from "app/client/ui2018/cssVars";
 import { icon } from "app/client/ui2018/icons";
-import { gristIconLink } from "app/client/ui2018/links";
+import { cssLink, gristIconLink } from "app/client/ui2018/links";
 import { loadingDots } from "app/client/ui2018/loaders";
 import { gristThemeObs } from "app/client/ui2018/theme";
 import { ApiError } from "app/common/ApiError";
@@ -27,6 +28,7 @@ import { AssistanceResponse } from "app/common/Assistance";
 import { AsyncCreate } from "app/common/AsyncCreate";
 import { DocAction } from "app/common/DocActions";
 import { isFreePlan } from "app/common/Features";
+import { commonUrls } from "app/common/gristUrls";
 import { TelemetryEvent, TelemetryMetadata } from "app/common/Telemetry";
 import { getGristConfig } from "app/common/urlUtils";
 
@@ -92,6 +94,16 @@ export class Assistant extends Disposable {
   private _inputWrapper: HTMLElement;
   /** Whether the low credit limit banner should be shown. */
   private _showApproachingLimitBanner = this.autoDispose(showApproachingLimitBannerObs(this._appModel));
+
+  private _showUpgradeBanner = Computed.create(this, (use) => {
+    const { assistant, deploymentType } = getGristConfig();
+    return (
+      assistant?.version === 1 &&
+      deploymentType === "core" &&
+      showEnterpriseToggle() &&
+      !use(this._appModel.dismissedPopups).includes("upgradeNewAssistant")
+    );
+  });
 
   /** Number of remaining credits. If null, assistant usage is unlimited. */
   private _numRemainingCredits = Observable.create<number | null>(this, null);
@@ -161,6 +173,25 @@ export class Assistant extends Disposable {
         use(this._numRemainingCredits), this._showApproachingLimitBanner);
       if (creditsBanner) {
         return creditsBanner;
+      } else if (use(this._showUpgradeBanner)) {
+        return dom.create(Banner, {
+          content: buildBannerMessage(
+            t("Upgrade to Grist Enterprise to try the new Grist Assistant. {{learnMoreLink}}", {
+              learnMoreLink: cssBannerAnchorLink(
+                { href: commonUrls.helpAssistant, target: "_blank" },
+                t("Learn more."),
+              ),
+            }),
+            testId("banner-message"),
+          ),
+          style: "custom",
+          background: "linear-gradient(to right, #29A3A3, #16A772)",
+          showCloseButton: true,
+          onClose: () => {
+            this._appModel.dismissPopup("upgradeNewAssistant");
+          },
+          bannerCssClass: cssBanner.className,
+        });
       }
     });
   }
@@ -1058,4 +1089,12 @@ const cssSignupNudgeButtonsRow = styled("div", `
 const cssBanner = styled("div", `
   padding: 6px 8px 6px 8px;
   text-align: center;
+`);
+
+const cssBannerAnchorLink = styled(cssLink, `
+  color: ${colors.light};
+
+  &:hover {
+    color: ${colors.light};
+  }
 `);

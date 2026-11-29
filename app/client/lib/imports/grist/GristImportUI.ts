@@ -345,7 +345,7 @@ export class GristImport extends Disposable {
 
     return cssUpgradeNudge(
       cssUpgradeNudgeText(isCoreDeployment ?
-        t("Copying data from another document is not available in this build.") :
+        t("Copying data from another document is available in the full edition of Grist.") :
         t("Copying data from another document is available on Business plans and above.")),
       canUpgrade ?
         bigPrimaryButton(

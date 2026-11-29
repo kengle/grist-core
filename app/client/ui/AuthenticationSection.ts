@@ -3,6 +3,7 @@ import { cssMarkdownSpan } from "app/client/lib/markdown";
 import { redirectToLogin } from "app/client/lib/urlUtils";
 import { AdminChecks } from "app/client/models/AdminChecks";
 import { AppModel, getHomeUrl, reportError } from "app/client/models/AppModel";
+import { urlState } from "app/client/models/gristUrlState";
 import {
   cssIconWrapper,
   cssWell,
@@ -19,6 +20,7 @@ import {
   getGristComProviderMeta,
   peekSetupReturnFromGetGristCom,
 } from "app/client/ui/GetGristComProvider";
+import { buildInstallationIdBlock } from "app/client/ui/InstallationIdBlock";
 import { ApplyResult } from "app/client/ui/QuickSetupContinueButton";
 import {
   buildBadge,
@@ -32,11 +34,13 @@ import {
   cssItemInfo,
 } from "app/client/ui/SetupCard";
 import { basicButton, bigBasicButton, bigPrimaryButton, textButton } from "app/client/ui2018/buttons";
+import { bigBasicButtonLink, bigPrimaryButtonLink } from "app/client/ui2018/buttons";
 import { labeledSquareCheckbox } from "app/client/ui2018/checkbox";
 import { theme, vars } from "app/client/ui2018/cssVars";
 import { icon } from "app/client/ui2018/icons";
 import { confirmModal, cssModalWidth, modal, saveModal } from "app/client/ui2018/modals";
 import { AuthProvider, ConfigAPI } from "app/common/ConfigAPI";
+import { ADMIN_PANEL_EDITION_ANCHOR, commonUrls } from "app/common/gristUrls";
 import { PendingChanges } from "app/common/Install";
 import { InstallAPI, InstallAPIImpl } from "app/common/InstallAPI";
 import {
@@ -50,6 +54,7 @@ import {
   OIDC_PROVIDER_KEY,
   SAML_PROVIDER_KEY,
 } from "app/common/loginProviders";
+import { getAdminConfig, getGristConfig } from "app/common/urlUtils";
 
 import { Computed, Disposable, dom, DomContents, DomElementArg, makeTestId, Observable, styled } from "grainjs";
 
@@ -94,12 +99,9 @@ You can configure authentication later from the admin panel."),
   });
 }
 
-/**
- * True for a provider this build cannot run. OIDC and SAML are not part of a community build,
- * which lists them only to say they are unavailable, and never offers to configure them.
- */
-function isUnsupportedInBuild(p: AuthProvider): boolean {
-  return p.key === OIDC_PROVIDER_KEY || p.key === SAML_PROVIDER_KEY;
+/** True for a provider that requires an activation key on an install that has none. */
+function isMissingRequiredKey(p: AuthProvider): boolean {
+  return (p.key === OIDC_PROVIDER_KEY || p.key === SAML_PROVIDER_KEY) && !getGristConfig().activation?.key;
 }
 
 interface AuthenticationSectionOptions {
@@ -910,7 +912,7 @@ export function buildAuthSection(
   // in good standing (no error, not an activation-key-less SSO). A staged method is held to
   // the same standard: an SSO that cannot sign anyone in must not hide the alternatives.
   const inGoodStanding = (p: AuthProvider) =>
-    !getVisibleError(p, ctx.recentlyConfigured) && !isUnsupportedInBuild(p);
+    !getVisibleError(p, ctx.recentlyConfigured) && !isMissingRequiredKey(p);
   const hasValidAuth = Boolean(
     (pending && inGoodStanding(pending)) || (active && inGoodStanding(active)));
 
@@ -1042,8 +1044,9 @@ function buildHeroCard(
     return getProviderMeta(provider).heroDesc || descriptionOf(provider);
   };
 
-  // An active SSO method this build cannot run: flag it with a chip and a warning well.
-  const unsupported = isUnsupportedInBuild(provider);
+  // An active SSO method with no activation key is outside the supported set: flag it
+  // with a chip and a warning well linking to the key-request modal.
+  const missingKey = isMissingRequiredKey(provider);
 
   // A method's security caveat is a setup-time reminder, shown while it is staged.
   const caveat = pending ? getProviderMeta(provider).caveat : undefined;
@@ -1055,14 +1058,17 @@ function buildHeroCard(
     itemContent: buildItemContent({
       header: name(),
       badges: statusBadge(),
-      rightBadges: unsupported ? buildBadge(t("Not available in this build"), "warning", testId("unsupported")) : null,
+      rightBadges: missingKey ? buildBadge(t("Missing activation key"), "warning", testId("missing-key")) : null,
       text: descText(),
       extra: [
         error ? cssItemError(error, testId("hero-error")) : null,
         caveat ? heroWarnWell("caveat", caveat) : null,
-        unsupported ? heroWarnWell("hero-unsupported",
-          t("{{name}} is active but this build does not support it. Switch to a supported method.",
+        missingKey ? heroWarnWell("hero-unsupported",
+          t(`{{name}} is active but is outside the supported set without a Full Grist activation key. `,
             { name: provider.name }),
+          cssAddressLink(t("Address this."),
+            dom.on("click", () => showKeyRequestModal(provider, { email: ctx.adminEmail, omitMeanwhile: true })),
+            testId("hero-address-unsupported")),
         ) : null,
         cssHeroActions(pending ? ctx.revertButton() :
           // For a steady state, allow "Reconfigure" button.
@@ -1121,21 +1127,21 @@ Choose a sign-in method below.`);
 /**
  * A method as a full card in the expanded ("change") view: status circle, name + chips,
  * description. The whole card is the click target, forking by state — configured → activate,
- * unavailable in this build → no action, unconfigured → configure. Hover highlights the border.
+ * SSO missing its key → the activation-key modal, unconfigured → configure. Hover highlights the border.
  */
 function buildProviderCard(
   provider: AuthProvider, ctx: AuthSectionContext, hasValidAuth: boolean,
 ): HTMLElement {
-  const unavailable = isUnsupportedInBuild(provider) &&
+  const needsKey = isMissingRequiredKey(provider) &&
     !(provider.isActive || provider.willBeActive || provider.isSelectedByEnv);
   const isGetgrist = provider.key === GETGRIST_COM_PROVIDER_KEY;
   const error = getVisibleError(provider, ctx.recentlyConfigured);
   const pendingChange = provider.isActive || provider.willBeActive || provider.willBeDisabled;
-  const selectable = Boolean(provider.isConfigured && !unavailable && !pendingChange);
+  const selectable = Boolean(provider.isConfigured && !needsKey && !pendingChange);
   const onClick =
     provider.isActive || provider.willBeActive ? undefined :
       selectable ? () => ctx.onSetActive?.(provider) :
-        unavailable ? undefined :
+        needsKey ? () => showKeyRequestModal(provider, { email: ctx.adminEmail }) :
           () => ctx.onConfigure?.(provider);
 
   const badges: DomContents = [
@@ -1150,13 +1156,13 @@ function buildProviderCard(
 
   const rightBadges: DomContents = [
     selectable ? buildBadge(t("Configured"), "grey", testId("configured-tag")) : null,
-    unavailable ? buildBadge(t("Not available in this build"), "warning", testId("unavailable")) : null,
+    needsKey ? buildBadge(t("Requires activation key"), "warning", testId("requires-key")) : null,
   ];
 
   return buildItemCard({
     radio: {
       checked: Boolean(provider.isActive || provider.willBeActive),
-      disabled: Boolean(provider.willBeActive || provider.willBeDisabled || unavailable),
+      disabled: Boolean(provider.willBeActive || provider.willBeDisabled || needsKey),
     },
     onClick,
     header: provider.name,
@@ -1217,6 +1223,106 @@ function buildProviderList(
   }));
 }
 
+/**
+ * The activation-key modal has two jobs, in any order: get the key request started (with the
+ * Installation ID the form requires), and reassure the user that finishing setup with an
+ * interim sign-in method is the right move while the key is in the mail.
+ */
+function showKeyRequestModal(
+  provider: AuthProvider,
+  opts: { email?: string, omitMeanwhile?: boolean } = {},
+) {
+  const installationId = getAdminConfig().installationId;
+  // The request-activation-key redirect passes these prefill params through to the form
+  // (FormRenderer reads `?<colId>=value`). With the ID prefilled, it can stay behind a
+  // reveal — it's only needed by someone who reaches the form another way (e.g. via the
+  // learn-more FAQ).
+  const params = new URLSearchParams({
+    ...(opts.email ? { Email: opts.email } : {}),
+    ...(installationId ? { Installation_ID: installationId } : {}),
+  });
+  const formUrl = commonUrls.activationKeyRequestForm + (String(params) ? `?${params}` : "");
+  return modal((ctl, owner) => {
+    const showId = Observable.create(owner, false);
+    return [
+      cssModalWidth("fixed-wide"),
+      cssModalHeader(
+        dom("span", t("{{name}} requires an activation key", { name: provider.name })),
+        testId("key-modal"),
+      ),
+      cssModalDescription(
+        dom("p", cssMarkdownSpan(
+          t("Single sign-on with **OIDC** or **SAML** is officially supported in the full \
+Grist edition, and requires an activation key — see [pricing]({{pricingLink}}). Individuals \
+and small organizations may request a [free Grist activation key]({{faqLink}}).",
+          { pricingLink: commonUrls.plansSelfManaged, faqLink: commonUrls.freeActivationKeyFaq }))),
+        cssKeyModalBlock(
+          cssKeyModalBlockTitle(t("Start your key request")),
+          dom("p", t("You will receive an email response, typically within 5 business days. \
+Your key will be tied to this installation.")),
+          cssKeyModalCtaRow(
+            bigPrimaryButtonLink(
+              t("Request activation key"),
+              { href: formUrl, target: "_blank" },
+              testId("request-key"),
+            ),
+            textButton(
+              dom.text(use => use(showId) ? t("Hide installation ID") : t("Show installation ID")),
+              dom.on("click", () => showId.set(!showId.get())),
+              testId("toggle-installation-id"),
+            ),
+          ),
+          dom.maybe(showId, () => buildInstallationIdBlock()),
+        ),
+        opts.omitMeanwhile ? null : cssKeyModalBlock(
+          cssKeyModalBlockTitle(t("Meanwhile, finish setting up")),
+          dom("p", t("Pick a supported sign-in method that works today: Sign in with \
+getgrist.com (simple and recommended), Forwarded headers (for reverse proxy setups), or \
+continue without authentication for now.")),
+          dom("p", cssMarkdownSpan(
+            t("When your key arrives, enter it in the **Edition** section, then switch to \
+**{{name}}** here.", { name: provider.name }))),
+        ),
+      ),
+      cssModalButtons(
+        bigBasicButtonLink(
+          t("I have a key"),
+          { href: urlState().makeUrl({ adminPanel: "admin", hash: { anchor: ADMIN_PANEL_EDITION_ANCHOR } }) },
+          // From the admin panel this is same-page hash navigation, which doesn't
+          // reload the page, so the modal must close itself.
+          dom.on("click", () => ctl.close()),
+          testId("key-modal-go-edition"),
+        ),
+        bigBasicButton(
+          t("Close"),
+          dom.on("click", () => ctl.close()),
+          testId("key-modal-close"),
+        ),
+      ),
+    ];
+  });
+}
+
+const cssKeyModalBlock = styled("div", `
+  border: 1px solid ${theme.menuBorder};
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 0;
+`);
+
+const cssKeyModalCtaRow = styled("div", `
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+`);
+
+const cssKeyModalBlockTitle = styled("div", `
+  font-weight: 600;
+  color: ${theme.text};
+  margin-bottom: 4px;
+`);
+
 const cssHeroAdminRow = styled("div", `
   display: flex;
   align-items: center;
@@ -1256,6 +1362,13 @@ const cssHeroWasLine = styled("div", `
   margin-bottom: 4px;
   color: ${theme.lightText};
   font-weight: 600;
+`);
+
+// An inline "Address this." link inside the unsupported-SSO well; opens the address-it modal.
+const cssAddressLink = styled("span", `
+  color: ${theme.controlFg};
+  cursor: pointer;
+  text-decoration: underline;
 `);
 
 const cssAuthIntro = styled("div", `

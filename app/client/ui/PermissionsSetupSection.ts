@@ -150,7 +150,7 @@ stay enabled or Grist will be non-functional."),
 /**
  * Compact status for the admin-panel item's collapsed row, naming the
  * active preset (or "Custom" when toggles match no preset). Mirrors
- * the status display shared by neighbouring items.
+ * {@link EditionSection.buildStatusDisplay} on neighbouring items.
  */
 export function buildPermissionsStatusDisplay(model: PermissionsToggleModel): DomContents {
   return dom.domComputed((use) => {

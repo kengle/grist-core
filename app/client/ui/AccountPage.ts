@@ -1,5 +1,5 @@
 import { detectCurrentLang, makeT } from "app/client/lib/localization";
-import { inlineMarkdown } from "app/client/lib/markdown";
+import { inlineMarkdown, markdown } from "app/client/lib/markdown";
 import { checkName } from "app/client/lib/nameUtils";
 import { AppModel, reportError } from "app/client/models/AppModel";
 import { urlState } from "app/client/models/gristUrlState";
@@ -15,15 +15,15 @@ import { MFAConfig } from "app/client/ui/MFAConfig";
 import { OAuthAppsUI } from "app/client/ui/OAuthApps";
 import { pagePanels } from "app/client/ui/PagePanels";
 import { ScreenReaderConfig } from "app/client/ui/ScreenReaderConfig";
-import { SectionCard, SettingsPage } from "app/client/ui/SettingsLayout";
+import { cssSectionTag, SectionCard, SettingsPage } from "app/client/ui/SettingsLayout";
 import { ThemeConfig } from "app/client/ui/ThemeConfig";
 import { createTopBarHome } from "app/client/ui/TopBar";
 import { transientInput } from "app/client/ui/transientInput";
 import { fullBreadcrumbs } from "app/client/ui2018/breadcrumbs";
 import { labeledSquareCheckbox } from "app/client/ui2018/checkbox";
-import { cssLink } from "app/client/ui2018/links";
+import { cssLink, cssNestedLinks } from "app/client/ui2018/links";
 import { select } from "app/client/ui2018/menus";
-import { getPageTitleSuffix, isFeatureEnabled } from "app/common/gristUrls";
+import { commonUrls, getPageTitleSuffix, isFeatureEnabled } from "app/common/gristUrls";
 import { getGristConfig } from "app/common/urlUtils";
 import { AccountInfo } from "app/common/UserAPI";
 
@@ -200,7 +200,20 @@ designed to ensure that you're the only person who can access your account, even
         )),
       ]),
       (areOAuthAppsAvailable() === "hidden" ? null :
-        dom.create(owner => OAuthAppsUI.oauthAppsSection(owner, this._appModel))),
+        dom.create(owner =>
+          OAuthAppsUI.oauthAppsSection(owner, this._appModel) ||
+          SectionCard([t("OAuth apps"), cssSectionTag(t("Enterprise"))], [
+            css.description(cssNestedLinks(
+              markdown(t(`\
+OAuth apps let you connect external integrations to this Grist server with more security and \
+convenience than when using API keys.
+
+OAuth apps are available with the [full version of Grist]({{fullGrist}}).`,
+              { fullGrist: commonUrls.helpEnterpriseOptIn },
+              )),
+            )),
+          ]))
+      ),
     ]);
   }
 

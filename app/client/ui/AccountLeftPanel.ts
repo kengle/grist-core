@@ -24,8 +24,8 @@ export function areOAuthAppsAvailable(): boolean | "hidden" | "disabled" {
   if ((deploymentType === "electron" || deploymentType === "static") || !isFeatureEnabled("oauthApps")) {
     return "hidden";
   }
-  // This fork runs core only, and shows nothing at all rather than a stub suggesting full Grist.
-  if (deploymentType === "core") { return "hidden"; }
+  // In core (or simulated core), show a stub suggesting full Grist.
+  if (deploymentType === "core") { return false; }
   return oauthAppsEnabled ? true : "disabled";
 }
 

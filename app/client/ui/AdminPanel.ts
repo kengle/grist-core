@@ -4,6 +4,7 @@ import { markdown } from "app/client/lib/markdown";
 import { getTimeFromNow } from "app/client/lib/timeUtils";
 import { AdminCheckRequest, AdminChecks, isChecking, ProbeDetails } from "app/client/models/AdminChecks";
 import { AppModel, getHomeUrl, reportError } from "app/client/models/AppModel";
+import { AuditLogsModel, AuditLogsModelImpl } from "app/client/models/AuditLogsModel";
 import { urlState } from "app/client/models/gristUrlState";
 import { AccountWidget } from "app/client/ui/AccountWidget";
 import { cssEmail, cssUserInfo, cssUserName } from "app/client/ui/AccountWidgetCss";
@@ -28,11 +29,14 @@ import { getAdminPanelName } from "app/client/ui/AdminPanelName";
 import { ServersSection } from "app/client/ui/AdminServersSection";
 import { buildSetupRequestsItem } from "app/client/ui/AdminSetupRequests";
 import { App } from "app/client/ui/App";
+import { AuditLogStreamingConfig, getDestinationDisplayName } from "app/client/ui/AuditLogStreamingConfig";
 import { AuthenticationSection } from "app/client/ui/AuthenticationSection";
 import { BackupsSection } from "app/client/ui/BackupsSection";
 import { BaseUrlSection } from "app/client/ui/BaseUrlSection";
 import { BootKeyStatus } from "app/client/ui/BootKeyStatus";
+import { InstallConfigsAPI } from "app/client/ui/ConfigsAPI";
 import { DraftChangesManager } from "app/client/ui/DraftChanges";
+import { EditionSection, editionSwitchModal, editionSwitchWarning } from "app/client/ui/EditionSection";
 import { peekSetupReturnFromGetGristCom } from "app/client/ui/GetGristComProvider";
 import { OutgoingRequestsSection } from "app/client/ui/OutgoingRequestsStatus";
 import { pagePanels } from "app/client/ui/PagePanels";
@@ -47,8 +51,10 @@ import { ServiceStatus } from "app/client/ui/ServiceStatus";
 import {
   cssPageTitle,
   cssSection,
+  cssSectionTag,
   cssSectionTitle,
   cssValueLabel,
+  focusAdminItem,
   SectionCard,
   SectionItem,
 } from "app/client/ui/SettingsLayout";
@@ -67,8 +73,12 @@ import { BootProbeInfo, BootProbeResult, SandboxingBootProbeDetails } from "app/
 import { ConfigAPI } from "app/common/ConfigAPI";
 import { delay } from "app/common/delay";
 import {
+  ADMIN_PANEL_EDITION_ANCHOR,
   AdminPanelPage,
+  commonUrls,
+  FULL_EDITION,
   getPageTitleSuffix,
+  GristEdition,
   LatestVersionAvailable,
 } from "app/common/gristUrls";
 import { isNonNullish, useBindable } from "app/common/gutil";
@@ -214,6 +224,11 @@ class AdminInstallationPanel extends Disposable {
   private _awaitingManualRestart = Observable.create<boolean>(this, false);
   private _supportsRestart = !!getAdminConfig().runningUnderSupervisor;
   private _baseUrlSection = BaseUrlSection.create(this, { inAdminPanel: true });
+  private _editionSection = EditionSection.create(this, {
+    inAdminPanel: true,
+    notifier: this._appModel.notifier,
+    onEditionSwitch: edition => this._confirmEditionSwitch(edition),
+  });
 
   // Hide telemetry toggle, as the admin panel exposes it through SupportGristPage
   private _permissionsModel = PermissionsToggleModel.create(this, { excludeToggles: ["telemetry"] });
@@ -266,6 +281,7 @@ class AdminInstallationPanel extends Disposable {
     this._serversSection = ServersSection.create(this, { checks: this._checks, installAPI: this._installAPI });
 
     this._drafts.addSection(this._baseUrlSection);
+    this._drafts.addSection(this._editionSection);
     this._drafts.addSection(this._permissionsModel);
     this._drafts.addSection(this._sandboxSection.draftSection);
     if (this._authSection) {
@@ -301,6 +317,8 @@ class AdminInstallationPanel extends Disposable {
   }
 
   public async restartGrist(): Promise<void> {
+    const editionSwitch = this._editionSection.pendingEditionSwitch();
+
     confirmModal(
       t("Restart Grist?"),
       t("Restart"),
@@ -308,12 +326,55 @@ class AdminInstallationPanel extends Disposable {
         // Fire-and-forget so modal closes immediately; otherwise it
         // hangs on top of the spinner for the whole restart duration.
         const restarting = this._performRestart();
-        spinnerModal(t("Restarting Grist..."), restarting).catch(err => reportError(err as Error));
+        (editionSwitch ?
+          editionSwitchModal(restarting) :
+          spinnerModal(t("Restarting Grist..."), restarting)
+        ).catch(err => reportError(err as Error));
       },
       {
         explanation: dom("div",
           dom("p", t("Are you sure you want to restart Grist?")),
-          dom("p", t("This will apply any pending changes and briefly interrupt access for all users.")),
+          editionSwitch ?
+            editionSwitchWarning(editionSwitch) :
+            dom("p", t("This will apply any pending changes and briefly interrupt access for all users.")),
+        ),
+      },
+    );
+  }
+
+  private _confirmEditionSwitch(edition: GristEdition) {
+    const otherChanges = this._drafts.changes.get();
+    const canRestart = this._supportsRestart;
+
+    confirmModal(
+      edition === FULL_EDITION ? t("Switch to full Grist?") : t("Switch to Community edition?"),
+      canRestart ? t("Restart") : t("Apply changes"),
+      () => {
+        this._editionSection.selectEdition(edition);
+        if (canRestart) {
+          // Fire-and-forget so modal closes immediately; otherwise it
+          // hangs on top of the spinner for the whole restart duration.
+          editionSwitchModal(this._performRestart()).catch(err => reportError(err as Error));
+        } else {
+          // Fire-and-forget so _applyWithoutRestart opens its own spinner and
+          // reports its own errors.
+          void this._applyWithoutRestart();
+        }
+      },
+      {
+        explanation: dom("div",
+          canRestart ? editionSwitchWarning(edition) : dom("p", t("Grist is running in an \
+environment that doesn't support restarting from the admin panel. Your change will be saved \
+now, and takes effect the next time you restart Grist manually.")),
+          otherChanges.length === 0 ? null : [
+            dom("p", t("This will also apply your other pending changes:")),
+            cssDraftChangesList(otherChanges.map(c => dom("li",
+              cssDraftChangeLabel(c.label + ":"),
+              " ",
+              dom("span", c.value),
+            ))),
+          ],
+          testId("admin-panel-edition-switch-modal"),
         ),
       },
     );
@@ -484,6 +545,7 @@ class AdminInstallationPanel extends Disposable {
           ),
         ),
       )),
+      this._buildEditionCard(),
       SectionCard(t("Support Grist"), [
         SectionItem({
           id: "telemetry",
@@ -588,6 +650,7 @@ class AdminInstallationPanel extends Disposable {
         outgoing.buildItem(),
       ]),
       backups.buildAdminCard(),
+      this._buildAuditLogsSection(),
       SectionCard(t("Self Checks"), [
         this._buildProbeItems({
           showRedundant: false,
@@ -605,6 +668,21 @@ class AdminInstallationPanel extends Disposable {
         }),
       ]),
     ];
+  }
+
+  private _buildEditionCard() {
+    return SectionCard(
+      dom("span", t("Edition"),
+        // SectionItem owns the per-item hash-scroll; this card isn't one, so re-run it for #edition.
+        dom.attr("id", ADMIN_PANEL_EDITION_ANCHOR),
+        () => {
+          if (window.location.hash === "#" + ADMIN_PANEL_EDITION_ANCHOR) {
+            setTimeout(() => focusAdminItem(ADMIN_PANEL_EDITION_ANCHOR), 0);
+          }
+        },
+      ),
+      [this._editionSection.buildDom()],
+    );
   }
 
   private _buildSandboxingStatus() {
@@ -1226,6 +1304,85 @@ Set the environment variable GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING to "true" to
         // should not arrive here
         return "??";
     }
+  }
+
+  private _buildAuditLogsSection() {
+    const { deploymentType } = getGristConfig();
+    switch (deploymentType) {
+      // Note: SaaS builds are only included to streamline UI testing.
+      case "core":
+      case "enterprise":
+      case "saas": {
+        return SectionCard(
+          [t("Audit Logs"), cssSectionTag(t("full Edition"))],
+          [this._buildLogStreamingSection(deploymentType)],
+        );
+      }
+      default: {
+        return null;
+      }
+    }
+  }
+
+  private _buildLogStreamingSection(
+    deploymentType: "core" | "enterprise" | "saas",
+  ) {
+    if (deploymentType === "core") {
+      return SectionItem({
+        id: "log-streaming",
+        name: t("Log Streaming"),
+        expandedContent: t(
+          "You can set up streaming of audit events from Grist to an \
+external security information and event management (SIEM) \
+system if you enable Grist Enterprise. {{contactUsLink}} to \
+learn more.",
+          {
+            contactUsLink: cssLink(
+              { href: commonUrls.contact, target: "_blank" },
+              t("Contact us"),
+            ),
+          },
+        ),
+      });
+    } else {
+      const model = new AuditLogsModelImpl({
+        configsAPI: new InstallConfigsAPI(),
+      });
+      model.fetchStreamingDestinations().catch(reportError);
+
+      return SectionItem({
+        id: "log-streaming",
+        name: t("Log Streaming"),
+        value: this._buildLogStreamingStatus(model),
+        expandedContent: dom.create(AuditLogStreamingConfig, model),
+      });
+    }
+  }
+
+  private _buildLogStreamingStatus(model: AuditLogsModel) {
+    return dom.domComputed((use) => {
+      const destinations = use(model.streamingDestinations);
+      if (!destinations) {
+        return null;
+      } else if (destinations.length === 0) {
+        return cssValueLabel(cssDangerText(t("Off")));
+      } else {
+        const [first, ...rest] = destinations;
+        let status: string;
+        if (rest.length > 0) {
+          status = t(
+            "{{firstDestinationName}} + {{- remainingDestinationsCount}} more",
+            {
+              firstDestinationName: getDestinationDisplayName(first.name),
+              remainingDestinationsCount: rest.length,
+            },
+          );
+        } else {
+          status = getDestinationDisplayName(first.name);
+        }
+        return cssValueLabel(cssHappyText(status));
+      }
+    });
   }
 }
 

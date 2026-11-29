@@ -37,6 +37,7 @@ type PersistCard = "answered" | "fault" | "ask";
 interface BackendInfo {
   label: () => string;
   description: () => string;
+  disabledTag?: () => string;
 }
 
 const STORAGE_BACKENDS: Record<BackendName, BackendInfo> = {
@@ -47,10 +48,12 @@ const STORAGE_BACKENDS: Record<BackendName, BackendInfo> = {
   s3: {
     label: () => t("S3 (AWS client)"),
     description: () => t("AWS S3 via native AWS SDK. Supports IAM roles and AWS-native auth."),
+    disabledTag: () => t("Available in full edition"),
   },
   azure: {
     label: () => t("Azure Blob Storage"),
     description: () => t("Microsoft Azure Blob Storage via native Azure SDK."),
+    disabledTag: () => t("Available in full edition"),
   },
   filesystem: {
     label: () => t("Local filesystem (test only)"),
@@ -328,6 +331,7 @@ export class BackupsSection extends Disposable {
   }
 
   private _buildBackendCard(name: BackendName, disabled = false): DomContents {
+    const disabledTag = disabled ? STORAGE_BACKENDS[name].disabledTag : undefined;
     return buildItemCard({
       radio: {
         checked: use => use(this._selectedBackend) === name,
@@ -338,6 +342,7 @@ export class BackupsSection extends Disposable {
       badges: [
         dom.maybe(use => ((use(this._activeBackend) ?? "none") === name), () =>
           buildBadge(t("Active"), "primary")),
+        disabledTag ? buildBadge(disabledTag(), "warning") : null,
       ],
       text: STORAGE_BACKENDS[name].description,
     });

@@ -27,9 +27,20 @@ FROM scratch AS ext
 ## Javascript build stage
 ################################################################################
 
-FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie AS prod-builder
+FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie-slim AS prod-builder
 
 ARG NPM_REGISTRY=https://registry.npmmirror.com
+ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
+
+# The slim image pulls ~340MB less than node:22-trixie but has no toolchain, and native
+# modules (@gristlabs/sqlite3) are built from source during yarn install. Take the toolchain
+# from the apt mirror instead of a fatter base image.
+RUN sed -i 's|deb.debian.org|'"${APT_MIRROR}"'|g; s|security.debian.org|'"${APT_MIRROR}"'|g' \
+      /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+RUN \
+  apt-get update && \
+  apt-get install -y --no-install-recommends ca-certificates python3 make g++ && \
+  rm -rf /var/lib/apt/lists/*
 
 # Install all node dependencies.
 WORKDIR /grist
@@ -108,7 +119,7 @@ RUN if [ "$BUILD_PYODIDE_SANDBOX" = "1" ]; then \
 ## MCP bridge (a separate package with its own lockfile: apps/mcp-bridge)
 ################################################################################
 
-FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie AS mcp-builder
+FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie-slim AS mcp-builder
 
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 

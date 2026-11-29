@@ -1,10 +1,8 @@
 import { buildHomeBanners } from "app/client/components/Banners";
 import { makeT } from "app/client/lib/localization";
 import { markdown } from "app/client/lib/markdown";
-import { getTimeFromNow } from "app/client/lib/timeUtils";
 import { AdminCheckRequest, AdminChecks, isChecking, ProbeDetails } from "app/client/models/AdminChecks";
 import { AppModel, getHomeUrl, reportError } from "app/client/models/AppModel";
-import { AuditLogsModel, AuditLogsModelImpl } from "app/client/models/AuditLogsModel";
 import { urlState } from "app/client/models/gristUrlState";
 import { AccountWidget } from "app/client/ui/AccountWidget";
 import { cssEmail, cssUserInfo, cssUserName } from "app/client/ui/AccountWidgetCss";
@@ -22,19 +20,16 @@ import {
   cssWell,
   cssWellContent,
   cssWellTitle,
-  HidableToggle,
   RowStatus,
 } from "app/client/ui/AdminPanelCss";
 import { getAdminPanelName } from "app/client/ui/AdminPanelName";
 import { ServersSection } from "app/client/ui/AdminServersSection";
 import { buildSetupRequestsItem } from "app/client/ui/AdminSetupRequests";
 import { App } from "app/client/ui/App";
-import { AuditLogStreamingConfig, getDestinationDisplayName } from "app/client/ui/AuditLogStreamingConfig";
 import { AuthenticationSection } from "app/client/ui/AuthenticationSection";
 import { BackupsSection } from "app/client/ui/BackupsSection";
 import { BaseUrlSection } from "app/client/ui/BaseUrlSection";
 import { BootKeyStatus } from "app/client/ui/BootKeyStatus";
-import { InstallConfigsAPI } from "app/client/ui/ConfigsAPI";
 import { DraftChangesManager } from "app/client/ui/DraftChanges";
 import { EditionSection, editionSwitchModal, editionSwitchWarning } from "app/client/ui/EditionSection";
 import { peekSetupReturnFromGetGristCom } from "app/client/ui/GetGristComProvider";
@@ -51,14 +46,12 @@ import { ServiceStatus } from "app/client/ui/ServiceStatus";
 import {
   cssPageTitle,
   cssSection,
-  cssSectionTag,
   cssSectionTitle,
   cssValueLabel,
   focusAdminItem,
   SectionCard,
   SectionItem,
 } from "app/client/ui/SettingsLayout";
-import { SupportGristPage } from "app/client/ui/SupportGristPage";
 import { createTopBarHome } from "app/client/ui/TopBar";
 import { TopProblem, TopProblems } from "app/client/ui/TopProblems";
 import { createUserImage } from "app/client/ui/UserImage";
@@ -66,20 +59,17 @@ import { fullBreadcrumbs } from "app/client/ui2018/breadcrumbs";
 import { basicButton, bigBasicButton, bigPrimaryButton } from "app/client/ui2018/buttons";
 import { testId, theme } from "app/client/ui2018/cssVars";
 import { icon } from "app/client/ui2018/icons";
-import { cssLink, makeLinks } from "app/client/ui2018/links";
+import { cssLink } from "app/client/ui2018/links";
 import { confirmModal, spinnerModal } from "app/client/ui2018/modals";
-import { toggleSwitch } from "app/client/ui2018/toggleSwitch";
 import { BootProbeInfo, BootProbeResult, SandboxingBootProbeDetails } from "app/common/BootProbe";
 import { ConfigAPI } from "app/common/ConfigAPI";
 import { delay } from "app/common/delay";
 import {
   ADMIN_PANEL_EDITION_ANCHOR,
   AdminPanelPage,
-  commonUrls,
   FULL_EDITION,
   getPageTitleSuffix,
   GristEdition,
-  LatestVersionAvailable,
 } from "app/common/gristUrls";
 import { isNonNullish, useBindable } from "app/common/gutil";
 import { InstallAPI, InstallAPIImpl } from "app/common/InstallAPI";
@@ -93,19 +83,12 @@ import {
   Computed,
   Disposable,
   dom,
-  IDisposable,
   keyframes,
-  MultiHolder,
   Observable,
   styled,
 } from "grainjs";
 
 const t = makeT("AdminPanel");
-
-// A fortnight of milliseconds is the default time after which we
-// consider a version check to be stale. It's a big number, but we're
-// still far away from the max at Number.MAX_SAFE_INTEGER
-const STALE_VERSION_CHECK_TIME_IN_MS = 14 * 24 * 60 * 60 * 1000;
 
 function isInstallationPage(page: AdminPanelPage): boolean {
   return page === "admin" || page === "setup";
@@ -230,7 +213,7 @@ class AdminInstallationPanel extends Disposable {
     onEditionSwitch: edition => this._confirmEditionSwitch(edition),
   });
 
-  // Hide telemetry toggle, as the admin panel exposes it through SupportGristPage
+  // Telemetry has no admin-panel control in this fork, so keep it out of this card.
   private _permissionsModel = PermissionsToggleModel.create(this, { excludeToggles: ["telemetry"] });
 
   private _drafts = DraftChangesManager.create(this);
@@ -438,7 +421,6 @@ now, and takes effect the next time you restart Grist manually.")),
   }
 
   private _buildMainContentForAdmin() {
-    const supportGrist = SupportGristPage.create(this, this._appModel);
     const authStatus = this._buildAuthenticationStatus();
     const sandboxingStatus = this._buildSandboxingStatus();
     const adminUsersStatus = this._buildAdminUsersStatus();
@@ -546,26 +528,6 @@ now, and takes effect the next time you restart Grist manually.")),
         ),
       )),
       this._buildEditionCard(),
-      SectionCard(t("Support Grist"), [
-        SectionItem({
-          id: "telemetry",
-          name: t("Telemetry"),
-          description: t("Help us make Grist better"),
-          value: dom.create(
-            HidableToggle,
-            supportGrist.getTelemetryOptInObservable(),
-            { labelId: "admin-panel-item-description-telemetry" },
-          ),
-          expandedContent: supportGrist.buildTelemetrySection(),
-        }),
-        SectionItem({
-          id: "sponsor",
-          name: t("Sponsor"),
-          description: t("Support Grist Labs on GitHub"),
-          value: supportGrist.buildSponsorshipSmallButton(),
-          expandedContent: supportGrist.buildSponsorshipSection(),
-        }),
-      ]),
       SectionCard(t("Server"), [
         SectionItem({
           id: "base-url",
@@ -581,7 +543,6 @@ now, and takes effect the next time you restart Grist manually.")),
           description: t("Current version of Grist"),
           value: cssValueLabel(t("Version {{versionNumber}}", { versionNumber: version.version })),
         }),
-        dom.create(this._buildUpdates.bind(this)),
         // Setup steps users have asked for (via the nudge in Document Settings).
         // Renders nothing when there are no requests.
         dom.create(buildSetupRequestsItem, this._appModel),
@@ -650,7 +611,6 @@ now, and takes effect the next time you restart Grist manually.")),
         outgoing.buildItem(),
       ]),
       backups.buildAdminCard(),
-      this._buildAuditLogsSection(),
       SectionCard(t("Self Checks"), [
         this._buildProbeItems({
           showRedundant: false,
@@ -975,197 +935,6 @@ GRIST_SESSION_SECRET. Grist falls back to a hard-coded default when it is not se
 in the future as session IDs generated since v1.1.16 are inherently cryptographically secure.");
   }
 
-  private _buildUpdates(owner: MultiHolder) {
-    // We can be in those states:
-    enum State {
-      // Never checked before (no last version or last check time).
-      // Shows "No information available" [Check now]
-      NEVER,
-      // Did check previously, but it was a while ago, user should press the button to check.
-      // Shows "Last checked X days ago" [Check now]
-      STALE,
-      // In the middle of checking for updates.
-      CHECKING,
-      // Transient state, shown after Check now is clicked.
-      // Grist is up to date (state only shown after a successful check), or even upfront.
-      // Won't be shown after page is reloaded.
-      // Shows "Checking for updates..."
-      CURRENT,
-      // A newer version is available. Can be shown after reload if last
-      // version that was checked is newer than the current version.
-      // Shows "Newer version available" [version]
-      AVAILABLE,
-      // Error occurred during this check. If the error occurred during last check
-      // it is not stored.
-      // Shows "Error checking for updates" [Check now]
-      ERROR,
-    }
-
-    const config = getGristConfig();
-    const latestVersionAvailable = Observable.create(owner, config.latestVersionAvailable);
-    // Null until install prefs load; the toggle is left out until then, so it never shows a guess.
-    const checkForLatestVersion = Observable.create<boolean | null>(owner, null);
-    const allowAutomaticVersionChecking = Observable.create(owner, config.automaticVersionCheckingAllowed);
-    this._installAPI.getInstallPrefs()
-      .then((prefs) => {
-        if (this.isDisposed() || checkForLatestVersion.isDisposed()) { return; }
-        checkForLatestVersion.set(prefs.checkForLatestVersion ?? true);
-      })
-      .catch(reportError);
-
-    // Observable state of the updates check.
-    const state: Observable<State> = Observable.create(owner, State.NEVER);
-
-    // The background task that checks for updates, can be disposed (cancelled) when needed.
-    let backgroundTask: IDisposable | null = null;
-
-    // By default we link to the Docker Hub releases page, but the
-    // endpoint might say something different.
-    const releaseURL = "https://hub.docker.com/r/gristlabs/grist";
-
-    // All the events that might occur
-    const actions = {
-      checkForUpdates: async () => {
-        state.set(State.CHECKING);
-        latestVersionAvailable.set(undefined);
-        // We can be disabled, while the check is in progress.
-        const controller = new AbortController();
-        backgroundTask = {
-          dispose() {
-            if (controller.signal.aborted) { return; }
-            backgroundTask = null;
-            controller.abort();
-          },
-        };
-        owner.autoDispose(backgroundTask);
-        try {
-          const result = await this._installAPI.checkUpdates();
-          if (controller.signal.aborted) { return; }
-          actions.gotLatestVersion(result);
-        } catch (err) {
-          if (controller.signal.aborted) { return; }
-          state.set(State.ERROR);
-          reportError(err);
-        }
-      },
-      disableAutoCheck: () => {
-        backgroundTask?.dispose();
-        backgroundTask = null;
-        this._installAPI.updateInstallPrefs({ checkForLatestVersion: false }).catch(reportError);
-        checkForLatestVersion.set(false);
-      },
-      enableAutoCheck: () => {
-        if (state.get() !== State.CHECKING) {
-          actions.checkForUpdates().catch(reportError);
-          this._installAPI.updateInstallPrefs({ checkForLatestVersion: true }).catch(reportError);
-          checkForLatestVersion.set(true);
-        }
-      },
-      gotLatestVersion: (data: LatestVersionAvailable) => {
-        latestVersionAvailable.set(data);
-        if (data.isNewer) {
-          state.set(State.AVAILABLE);
-        } else {
-          state.set(State.CURRENT);
-        }
-      },
-    };
-
-    const description = Computed.create(owner, (use) => {
-      switch (use(state)) {
-        case State.NEVER: return t("No information available");
-        case State.CHECKING: return "⌛ " + t("Checking for updates...");
-        case State.CURRENT: return "✅ " + t("Grist is up to date");
-        case State.AVAILABLE: return t("Newer version available");
-        case State.ERROR: return "❌ " + t("Error checking for updates");
-        case State.STALE: {
-          const lastCheck = latestVersionAvailable.get()?.dateChecked;
-          return lastCheck ?
-            t("Last checked {{time}}", { time: getTimeFromNow(lastCheck) }) :
-            t("No record of last version check");
-        }
-      }
-    });
-
-    // Now trigger the initial state
-    const lastCheck = latestVersionAvailable.get()?.dateChecked;
-    if (lastCheck) {
-      if (Date.now() - lastCheck > STALE_VERSION_CHECK_TIME_IN_MS) {
-        // It's been too long since we last checked
-        state.set(State.STALE);
-      } else if (latestVersionAvailable.get()?.isNewer === true) {
-        state.set(State.AVAILABLE);
-      } else if (latestVersionAvailable.get()?.isNewer === false) {
-        state.set(State.CURRENT);
-      }
-    } else {
-      state.set(State.NEVER);
-    }
-
-    // Toggle component operates on a boolean observable, without a way to set the value. So
-    // create a controller for it to intercept the write and call the appropriate action.
-    const enabledController = Computed.create(owner, use => use(checkForLatestVersion));
-    enabledController.onWrite((val) => {
-      if (val) {
-        actions.enableAutoCheck();
-      } else {
-        actions.disableAutoCheck();
-      }
-    });
-
-    return SectionItem({
-      id: "updates",
-      name: t("Updates"),
-      description: dom("span", testId("admin-panel-updates-message"), dom.text(description)),
-      value: cssValueButton(
-        dom.domComputed((use) => {
-          if (use(state) === State.CHECKING) {
-            return null;
-          }
-
-          // [fork] No "Check now" button: this fork does not offer version checks here.
-          const latest = use(latestVersionAvailable);
-          return latest ? cssValueLabel(
-            `Version ${latest.version}`,
-            testId("admin-panel-updates-version"),
-          ) : null;
-        }),
-      ),
-      expandedContent: dom("div",
-        cssExpandedContent(
-          dom.domComputed(use => dom("div", t("Grist releases are at "),
-            makeLinks(use(latestVersionAvailable)?.releaseUrl || releaseURL),
-          )),
-        ),
-        dom.maybe(latestVersionAvailable, latest => cssExpandedContent(
-          dom("div",
-            dom("span", t("Last checked {{time}}", {
-              time: getTimeFromNow(latest.dateChecked),
-            })),
-            dom("span", " "),
-            // Format date in local format.
-            cssGrayed(`(${new Date(latest.dateChecked).toLocaleString()})`),
-          ),
-          // [fork] No "Check now" button.
-        )),
-        dom.domComputed(allowAutomaticVersionChecking, allowAutomaticChecks =>
-          allowAutomaticChecks ?
-            dom.maybe(use => use(checkForLatestVersion) !== null, () => cssExpandedContent(
-              dom("label", t("Auto-check weekly"), { for: "admin-panel-updates-auto-check-switch" }),
-              dom("div", toggleSwitch(enabledController, {
-                args: [testId("admin-panel-updates-auto-check")],
-                inputArgs: [{ id: "admin-panel-updates-auto-check-switch" }],
-              })),
-            )) :
-            cssExpandedContent(
-              dom("span", t('Automatic checks are disabled. \
-Set the environment variable GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING to "true" to enable them.'),
-              testId("admin-panel-updates-auto-check-disabled")),
-            ),
-        )),
-    });
-  }
-
   /**
    * Show the results of various checks, failing ones first. Of the checks, some are considered
    * "redundant" (already covered elsewhere in the Admin Panel) and the remainder are "novel".
@@ -1305,85 +1074,6 @@ Set the environment variable GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING to "true" to
         return "??";
     }
   }
-
-  private _buildAuditLogsSection() {
-    const { deploymentType } = getGristConfig();
-    switch (deploymentType) {
-      // Note: SaaS builds are only included to streamline UI testing.
-      case "core":
-      case "enterprise":
-      case "saas": {
-        return SectionCard(
-          [t("Audit Logs"), cssSectionTag(t("full Edition"))],
-          [this._buildLogStreamingSection(deploymentType)],
-        );
-      }
-      default: {
-        return null;
-      }
-    }
-  }
-
-  private _buildLogStreamingSection(
-    deploymentType: "core" | "enterprise" | "saas",
-  ) {
-    if (deploymentType === "core") {
-      return SectionItem({
-        id: "log-streaming",
-        name: t("Log Streaming"),
-        expandedContent: t(
-          "You can set up streaming of audit events from Grist to an \
-external security information and event management (SIEM) \
-system if you enable Grist Enterprise. {{contactUsLink}} to \
-learn more.",
-          {
-            contactUsLink: cssLink(
-              { href: commonUrls.contact, target: "_blank" },
-              t("Contact us"),
-            ),
-          },
-        ),
-      });
-    } else {
-      const model = new AuditLogsModelImpl({
-        configsAPI: new InstallConfigsAPI(),
-      });
-      model.fetchStreamingDestinations().catch(reportError);
-
-      return SectionItem({
-        id: "log-streaming",
-        name: t("Log Streaming"),
-        value: this._buildLogStreamingStatus(model),
-        expandedContent: dom.create(AuditLogStreamingConfig, model),
-      });
-    }
-  }
-
-  private _buildLogStreamingStatus(model: AuditLogsModel) {
-    return dom.domComputed((use) => {
-      const destinations = use(model.streamingDestinations);
-      if (!destinations) {
-        return null;
-      } else if (destinations.length === 0) {
-        return cssValueLabel(cssDangerText(t("Off")));
-      } else {
-        const [first, ...rest] = destinations;
-        let status: string;
-        if (rest.length > 0) {
-          status = t(
-            "{{firstDestinationName}} + {{- remainingDestinationsCount}} more",
-            {
-              firstDestinationName: getDestinationDisplayName(first.name),
-              remainingDestinationsCount: rest.length,
-            },
-          );
-        } else {
-          status = getDestinationDisplayName(first.name);
-        }
-        return cssValueLabel(cssHappyText(status));
-      }
-    });
-  }
 }
 
 // Ugh I'm not a front end person. h5 small-caps, sure why not.
@@ -1454,22 +1144,6 @@ const cssRestartButtonRow = styled("div", `
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-`);
-
-const cssExpandedContent = styled("div", `
-  display: flex;
-  justify-content: space-between;
-  margin-right: 8px;
-  margin-bottom: 1rem;
-  align-items: center;
-`);
-
-const cssValueButton = styled("div", `
-  height: 30px;
-`);
-
-const cssGrayed = styled("span", `
-  color: ${theme.lightText};
 `);
 
 const cssLabel = styled("div", `

@@ -78,5 +78,4 @@ export interface ICommonUrls {
   signInWithGristDocs: string; // Setup docs for Sign in with getgrist.com.
 
   // Endpoint the quick-setup "Help us improve" survey POSTs to. Empty string hides the survey.
-  helpUsImproveSurvey: string;
 }

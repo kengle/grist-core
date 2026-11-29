@@ -284,7 +284,7 @@ export class EditionSection extends Disposable implements ConfigSection {
   private _buildForcedUpgradeInfo(): DomContents {
     if (this._serverEdition.get() === FULL_EDITION) { return null; }
 
-    return this.canSwitchToFull ? this._buildUpgradeWell() : this._buildManualSwitchNote();
+    return this.canSwitchToFull ? this._buildUpgradeWell() : null;
   }
 
   private _buildFullGristRunningView(): DomContents {
@@ -351,7 +351,7 @@ to individuals and small orgs with less than US $1 million in total annual fundi
     return [
       cssEditionName(t("Community Grist"), testId("community-view")),
       cssSectionDescription(t("You are running the Grist Community edition.")),
-      this.canSwitchToFull ? this._buildUpgradeWell() : this._buildManualSwitchNote(),
+      this.canSwitchToFull ? this._buildUpgradeWell() : null,
       this._buildExtDownloadNote(),
       this._buildCommunityButtons(surface),
     ];
@@ -396,19 +396,6 @@ data or need to reinstall Grist.")),
       t("Switching to full Grist downloads the required extensions. This may take a few \
 minutes, during which the server will be unavailable."),
       testId("ext-download-note"),
-    );
-  }
-
-  private _buildManualSwitchNote(): DomContents {
-    return cssSectionDescription(
-      t("Your installation does not bundle the Full Grist edition. \
-Want Full Grist? {{enableLink}}", {
-        enableLink: cssLink(
-          { href: commonUrls.helpEnterpriseOptIn, target: "_blank" },
-          t("See how to enable it."),
-        ),
-      }),
-      testId("manual-switch-note"),
     );
   }
 

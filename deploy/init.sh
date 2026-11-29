@@ -42,13 +42,18 @@ write_new() {
 mkdir -p "$DATA_ROOT/grist" "$DATA_ROOT/lldap" "$DATA_ROOT/authelia"
 chmod 700 "$DATA_ROOT/authelia" 2>/dev/null || true
 
-# Compose-level settings.
+# Compose-level settings. The mirrors are read by compose.yml, which applies them
+# to both the pulled images and the build args.
 write_new .env <<EOF
 GRIST_SITE_DOMAIN=$GRIST_SITE_DOMAIN
 PUBLIC_PORT=$PUBLIC_PORT
 LDAP_PORT=$LDAP_PORT
 LLDAP_WEB_PORT=$LLDAP_WEB_PORT
 GRIST_IMAGE=$GRIST_IMAGE
+DOCKER_HUB_MIRROR=${DOCKER_HUB_MIRROR:-docker.1panel.live}
+NPM_REGISTRY=${NPM_REGISTRY:-https://registry.npmmirror.com}
+PIP_INDEX=${PIP_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}
+APT_MIRROR=${APT_MIRROR:-mirrors.tuna.tsinghua.edu.cn}
 EOF
 
 # LLDAP: session signing key and the admin password.
@@ -63,11 +68,16 @@ SVC_AUTHELIA_PASSWORD=$SVC_PASSWORD
 AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD=$SVC_PASSWORD
 EOF
 
-# Grist: session secret and the OIDC wiring. The audience is the public origin,
-# which is what the browser's "resource" parameter asks for.
+# Grist: session secret and forward-auth wiring. The MCP bridge shares this env file.
+# This is a community-edition deployment: no extension code is built, and the
+# server is pinned to the community ICreate so full-edition features stay off.
 GRIST_SESSION=$(hex 32)
 write_new grist.env <<EOF
 GRIST_SESSION_SECRET=$GRIST_SESSION
+GRIST_SERVER_EDITION=community
+# Explicitly empty: disables the "switch to full edition" download. Unset would
+# fall back to grist-static.com (bootstrapFullEdition.ts getBaseUrl).
+GRIST_EXT_FULL_EDITION_BASE_URL=
 GRIST_DEFAULT_EMAIL=$GRIST_ADMIN_EMAIL
 GRIST_ADMIN_EMAIL=$GRIST_ADMIN_EMAIL
 GRIST_BOOT_KEY=$BOOT_KEY
@@ -83,7 +93,6 @@ GRIST_DATA_DIR=/persist/docs
 GRIST_INST_DIR=/persist
 GRIST_SESSION_COOKIE=grist_core
 GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING=false
-GRIST_EXT_FULL_EDITION_BASE_URL=https://grist-static.com/grist-full-edition
 GVISOR_FLAGS=-unprivileged -ignore-cgroups
 NODE_OPTIONS=--no-deprecation --disable-proto=delete
 NODE_ENV=production
@@ -98,13 +107,7 @@ GRIST_FORWARD_AUTH_HEADER=Remote-Email
 GRIST_IGNORE_SESSION=true
 GRIST_FORWARD_AUTH_LOGOUT_PATH=/authelia/logout
 GRIST_TEMPLATE_ORG=
-GRIST_OIDC_JWKS_URL=http://authelia:9091/authelia/jwks.json
-GRIST_OIDC_ISSUER=$PUBLIC_URL/authelia
-GRIST_OIDC_AUDIENCE=$PUBLIC_URL
-GRIST_OIDC_EMAIL_CLAIM=email
 GRIST_API_BASE=http://127.0.0.1:8484/api
-MCP_RESOURCE_URL=$PUBLIC_URL
-AUTH_SERVER=$PUBLIC_URL/authelia
 EOF
 
 # Authelia: render configuration.yml from the template, filling in fresh secrets.
@@ -120,10 +123,6 @@ else
     JWT_SECRET=$(hex 32)
     SESSION_SECRET=$(hex 32)
     STORAGE_KEY=$(hex 24)
-    OIDC_HMAC=$(hex 32)
-    CLIENT_SECRET=$(hex 32)
-    openssl genrsa -out "$DATA_ROOT/authelia/oidc_signing_key.pem" 2048 2>/dev/null
-    chmod 600 "$DATA_ROOT/authelia/oidc_signing_key.pem"
     sed \
         -e "s|__BASE_DN__|$BASE_DN|g" \
         -e "s|__GRIST_HOST__|$GRIST_SITE_DOMAIN|g" \
@@ -131,18 +130,7 @@ else
         -e "s|__JWT_SECRET__|$JWT_SECRET|g" \
         -e "s|__SESSION_SECRET__|$SESSION_SECRET|g" \
         -e "s|__STORAGE_KEY__|$STORAGE_KEY|g" \
-        -e "s|__OIDC_HMAC_SECRET__|$OIDC_HMAC|g" \
-        -e "s|__OIDC_CLIENT_SECRET__|$CLIENT_SECRET|g" \
-        authelia/configuration.yml.tpl > "$DATA_ROOT/authelia/configuration.yml.tmp"
-    # The JWKS private key is multi-line: splice it in with awk, then drop the token line.
-    awk -v keyfile="$DATA_ROOT/authelia/oidc_signing_key.pem" '
-        /^__OIDC_JWKS_KEY_PEM__$/ {
-            while ((getline line < keyfile) > 0) { printf "          %s\n", line }
-            next
-        }
-        { print }
-    ' "$DATA_ROOT/authelia/configuration.yml.tmp" > "$DATA_ROOT/authelia/configuration.yml"
-    rm -f "$DATA_ROOT/authelia/configuration.yml.tmp"
+        authelia/configuration.yml.tpl > "$DATA_ROOT/authelia/configuration.yml"
     chmod 600 "$DATA_ROOT/authelia/configuration.yml"
     say "created: $DATA_ROOT/authelia/configuration.yml"
 fi

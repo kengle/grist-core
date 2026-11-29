@@ -11,7 +11,8 @@
 # Build it from a staging directory holding the compiled output, so the repository's
 # own .dockerignore (which excludes _build) does not apply:
 #
-#   cd <repo root> && buildtools/build.sh prod      # with ext/ moved aside, see README
+#   cd <repo root> && yarn run set-community-edition   # community only: no ext/
+#   buildtools/build.sh prod
 #   rm -rf /tmp/grist-patch && mkdir -p /tmp/grist-patch/sandbox
 #   cp -a _build static /tmp/grist-patch/
 #   rm -f /tmp/grist-patch/static/test.bundle.js*

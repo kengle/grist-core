@@ -155,57 +155,30 @@ rm -rf ~/workshop/vibe/xx/grist-auth      # 含 authelia/.secrets
 # rm -rf ~/workshop/vibe/xx/grist/data    # 数据卷；会删所有文档
 ```
 
-## OAuth 令牌（外部客户端用）
-
-外部客户端可以拿身份提供方（本例 Authelia）签发的 **JWT** 直接调 Grist REST API，
-不需要 Grist 自己的 API key。Grist 侧只认两类 JWT：**id_token** 与 **JWT 格式的 access_token**。
-
-客户端侧（Authelia 的 `clients` 与 `claims_policies`）：
-
-```yaml
-identity_providers:
-  oidc:
-    claims_policies:
-      grist:
-        id_token:
-          - 'email'
-        access_token:
-          - 'email'
-    clients:
-      - client_id: 'grist-mcp'
-        claims_policy: 'grist'
-        access_token_signed_response_alg: 'RS256'   # 让 access_token 成为 JWT
-        audience:
-          - 'grist-mcp'                             # access_token 的 aud
-        requested_audience_mode: 'implicit'         # 不显式请求也授予该 aud
-```
-
-- 请求头：`Authorization: Bearer <access_token>`（或 `<id_token>`，两者都行）。
-- access_token 的 header 形如 `{"alg":"RS256","kid":"<key id>","typ":"at+jwt"}`，claims 含
-  `iss`、`aud`、`exp`、`email`、`sub`、`client_id`、`scp`。
-- Grist 侧四个环境变量（缺一个就不启用，行为与原来一致）：
-  `GRIST_OIDC_JWKS_URL`、`GRIST_OIDC_ISSUER`、`GRIST_OIDC_AUDIENCE`（= client_id）、
-  `GRIST_OIDC_EMAIL_CLAIM`（默认 `email`）。
-- `GRIST_OIDC_JWKS_URL` 建议指向容器内网地址（例 `http://authelia:9091/authelia/jwks.json`）：
-  Grist 容器不信任 Caddy 的内部 CA；校验器会带 `Host` / `X-Forwarded-Proto` / `X-Forwarded-Host`
-  头，使挂在子路径后的提供方能正确回应。
-- 约定：token 的 email 在 Grist 里**查不到就拒绝（401），不自动建号**；`aud` 必须与本配置一致，
-  `iss`、`exp` 同样校验；被判无效的 token 会落回后续鉴权链（API key / 会话 / 匿名）。
-
 ## MCP 桥
 
-- 位置：`apps/mcp-bridge/`，与 Grist **同一个镜像、同一个容器**；`docker/entrypoint-two.sh` 起两个进程（任一退出即停另一个并以非零码退出），日志前缀 `[grist]` / `[mcp]`。
-- 桥只监听容器内 `127.0.0.1:8765`（MCP 库在 `127.0.0.1:8766`），上游 `http://127.0.0.1:8484/api`；不发布端口。
+- 位置：`apps/mcp-bridge/`，与 Grist 同一个镜像、同一个容器；`docker/entrypoint-two.sh` 起两个进程（任一退出即停另一个并以非零码退出），日志前缀 `[grist]` / `[mcp]`。
+- 桥监听容器内 `0.0.0.0:8765`，上游 `http://127.0.0.1:8484/api`；不发布端口，只由 Caddy 的 `/mcp*` 路由进来。
 - 工具 19 个：`list_orgs`、`list_workspaces`、`list_docs`、`get_doc`、`list_tables`、`describe_table`、`query_records`、`get_record`、`add_records`、`update_records`、`delete_records`、`apply_user_actions`、`create_doc`、`copy_doc`、`remove_doc`、`upload_attachment`、`list_webhooks`、`create_webhook`、`delete_webhook`。
-- 身份：桥**只透传 `Authorization`**，不验签、不刷新、不存凭据；权限由 Grist 按 token 所属用户判定（OIDC token 请求在 `Authorizer.ts` 里以该用户执行，等同 API key）。
-- Caddy：`/mcp*` 与 `/.well-known/oauth-protected-resource` 直通 `grist-local:8765`，**不经 Authelia**。
-- Authelia 客户端 `grist-mcp` 要点：`token_endpoint_auth_method: client_secret_basic`（secret 用十六进制——base64 里的 `+` 会破坏 Basic 头）；`audience` 含 `https://grist.localhost`；`requested_audience_mode: 'implicit'`；`claims_policies.<p>.access_token: ['email']`；`access_token_signed_response_alg: 'RS256'`；`grant_types` 含 `refresh_token`；`scopes` 含 `offline_access`；`consent_mode: 'pre-configured'`（首次授权仍需批准一次）。
-- 令牌寿命（`identity_providers.oidc.lifespans`）：`access_token: '24h'`、`id_token: '24h'`、`refresh_token: '30d'`、**`authorize_code: '5m'`**（键名是 `authorize_code`，写成 `authorization_code` 会启动失败）。
-- Grist 侧四个变量：`GRIST_OIDC_JWKS_URL=http://authelia:9091/authelia/jwks.json`（容器内网，容器不信任 Caddy 的 CA）、`GRIST_OIDC_ISSUER=https://grist.localhost/authelia`、`GRIST_OIDC_AUDIENCE=https://grist.localhost`、`GRIST_OIDC_EMAIL_CLAIM=email`。
-- PiP 条目：`url: https://grist.localhost/mcp`；`oauth.clientId: grist-mcp`；`oauth.clientSecret: "!cat /Users/ken/.pi-pocket/grist-mcp-secret"`；`oauth.authServerMetadataUrl: https://grist.localhost/authelia/.well-known/openid-configuration`；`oauth.callbackPort: 9999`；`oauth.scope` 含 `offline_access`。
-- 两条教训：
-  1. **不要拿 PiP 的 refresh token 做手工刷新实验**——Authelia 会轮换，旧 token 立即作废，PiP 下次续期会 `invalid_grant`。
-  2. `grist-local` 的环境变量现在在 `~/workshop/vibe/xx/grist-auth/grist.env`（权限 600、已 gitignore），由 compose 的 `env_file` 加载；**不要再手工 `docker run`**。
+- 身份：MCP 客户端从 Grist 的 Account settings / Developer / API Key 页面拿 API key，用 `Authorization: Bearer <API key>` 调 `/mcp`。桥只透传这个头，不验签、不刷新、不存凭据；Grist 把 key 解析成用户，权限与该用户本人相同。
+- API key 没有过期时间，删除或重新生成后旧 key 才失效。不要把 key 提交进仓库，也不要放进 MCP 配置字符串。
+- Caddy：`/mcp*` 直通 `grist:8765`，不经 Authelia。桥不再提供 OAuth discovery 或 protected resource metadata。
+- 客户端配置示例：
+
+```json
+{
+  "mcpServers": {
+    "grist": {
+      "url": "https://<GRIST_SITE_DOMAIN>/mcp",
+      "headers": {
+        "Authorization": "!printf 'Bearer %s' \"$(cat /path/to/grist-api-key)\""
+      }
+    }
+  }
+}
+```
+
+- `grist` 容器的环境变量在 `deploy/grist.env`（权限 600、已 gitignore），由 compose 的 `env_file` 加载；不要再手工 `docker run`。
 
 ## LLDAP（目录服务，已接管 Authelia 登录）
 
@@ -258,7 +231,7 @@ authentication_backend:
 
 ## 客户端访问准备（自签主机名 + 根证书）
 
-`GRIST_SITE_DOMAIN` 是自签主机名：浏览器要能解析它，并且要信任 Caddy 的根证书；OIDC 回跳也要求同一个主机名可达。下面以 `g.zs365.xyz` 为例，换成你自己的 `GRIST_SITE_DOMAIN` 即可。
+`GRIST_SITE_DOMAIN` 是自签主机名：浏览器要能解析它，并且要信任 Caddy 的根证书；MCP 客户端也要求同一个主机名可达。下面以 `g.zs365.xyz` 为例，换成你自己的 `GRIST_SITE_DOMAIN` 即可。
 
 ### 1. hosts 记录
 
@@ -331,4 +304,4 @@ NODE_EXTRA_CA_CERTS=/绝对路径/caddy-root.crt node your-script.js
 
 Grist 的 `/logout` **不删 cookie**，只清空服务端会话（`FlexServer.ts:2951-2969`），随后把浏览器 302 到 `/authelia/logout`。若 Grist 继续信任会话 cookie，一个旧 cookie 就会让页面停在 `@Guest`。设 `GRIST_IGNORE_SESSION=true` 后，每个请求的身份只取自 `Remote-Email`（`ForwardAuthLogin.ts:83, 117-118`），cookie 不再是判据。
 
-代价与前提：**Caddy 必须对全部页面路径做 `forward_auth`**（当前 Caddyfile 的 catch-all 覆盖 `/`、`/o/*`、`/api/*`、`/auth/*`），否则没有头可用；绕过 forward_auth 的只有 `/authelia*`、`/mcp*`、`/.well-known*`、`/boot*`，它们本来就不靠会话身份（门户、OIDC Bearer、boot key）。**不要**把 `/api*` 从 forward_auth 里拿出去，否则 API 会失去身份。
+代价与前提：**Caddy 必须对全部页面路径做 `forward_auth`**（当前 Caddyfile 的 catch-all 覆盖 `/`、`/o/*`、`/api/*`、`/auth/*`），否则没有头可用；绕过 forward_auth 的只有 `/authelia*`、`/mcp*`、`/boot*`，它们本来就不靠会话身份（门户、API key Bearer、boot key）。不要把 `/api*` 从 forward_auth 里拿出去，否则浏览器 API 会失去身份。

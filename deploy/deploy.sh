@@ -29,31 +29,57 @@ while [ $i -lt 90 ]; do
     i=$((i + 1)); sleep 2
 done
 
-RESPONSE=$(curl -sk $RESOLVE -X POST "$URL/boot/login" \
-    -H 'Content-Type: application/json' \
-    -d "{\"bootKey\":\"$GRIST_BOOT_KEY\",\"adminEmail\":\"$GRIST_ADMIN_EMAIL\"}" \
-    -w '\n%{http_code}' || true)
-CODE=$(printf '%s' "$RESPONSE" | tail -1)
-BODY=$(printf '%s' "$RESPONSE" | sed '$d')
-if [ "$CODE" != "204" ]; then
-    say "Grist setup failed: HTTP $CODE"
-    say "$BODY"
+if [ -z "$GRIST_BOOT_KEY" ]; then
+    # Removing the key is what deploy.sh does once setup is done, so a re-run finds it absent.
+    say "no GRIST_BOOT_KEY in grist.env: first-run setup is already done and the boot key was"
+    say "removed. Skipping /boot/login."
+else
+    RESPONSE=$(curl -sk $RESOLVE -X POST "$URL/boot/login" \
+        -H 'Content-Type: application/json' \
+        -d "{\"bootKey\":\"$GRIST_BOOT_KEY\",\"adminEmail\":\"$GRIST_ADMIN_EMAIL\"}" \
+        -w '\n%{http_code}' || true)
+    CODE=$(printf '%s' "$RESPONSE" | tail -1)
+    BODY=$(printf '%s' "$RESPONSE" | sed '$d')
+    if [ "$CODE" != "204" ]; then
+        say "Grist setup failed: HTTP $CODE"
+        say "$BODY"
+        say ""
+        say "Last lines from the containers:"
+        docker compose logs --tail=20 grist caddy 2>&1 || true
+        exit 1
+    fi
+    say "Grist setup complete: install admin is $GRIST_ADMIN_EMAIL"
+
+    # The boot key is a first-install credential: whoever holds it can sign in as the install
+    # admin at /boot, and Caddy keeps /boot outside forward auth. Once the admin is set it is
+    # only a liability. Clear both halves of it: the activation row carries its own generated
+    # key (ActivationsManager.current), so unsetting the environment variable alone would just
+    # reveal that one. Re-adding the line to grist.env restores the boot key.
     say ""
-    say "Last lines from the containers:"
-    docker compose logs --tail=20 grist caddy 2>&1 || true
-    exit 1
+    say "removing the boot key ..."
+    docker compose exec -T grist curl -sS -f -o /dev/null \
+        -X PATCH http://127.0.0.1:8484/api/install/prefs \
+        -H 'Content-Type: application/json' \
+        -H "Remote-Email: $GRIST_ADMIN_EMAIL" \
+        -d '{"envVars":{"GRIST_BOOT_KEY":null}}' \
+        || say "  warning: could not clear the stored boot key; remove it from the admin panel"
+    grep -v '^GRIST_BOOT_KEY=' grist.env > grist.env.tmp || true
+    mv grist.env.tmp grist.env
+    chmod 600 grist.env
+    docker compose up -d grist >/dev/null
+    say "boot key removed: /boot can no longer sign anyone in"
 fi
-say "Grist setup complete: install admin is $GRIST_ADMIN_EMAIL"
 
 say ""
 say "Done by this script:"
 say "  - wrote .env, grist.env, lldap.env and $DATA_ROOT/authelia/configuration.yml"
 say "  - created the LLDAP user grist-admin ($GRIST_ADMIN_EMAIL) and added it to lldap_admin"
 say "  - created the LLDAP bind user svc-authelia and added it to lldap_strict_readonly"
-say "  - fixed the Grist boot key and completed /boot/login"
+say "  - completed /boot/login and removed the boot key"
 say ""
 say "You still need to do:"
 say "  - open $URL and sign in with grist-admin (the LLDAP username, not the email; password: FIRST_USER_PASSWORD in lldap.env)"
 say "  - change that password at http://127.0.0.1:$LLDAP_WEB_PORT (LLDAP, user grist-admin)"
 say "  - add more people at the same page, and put them in lldap_admin if they need admin rights"
+say "  - create a Grist API key under Account settings / Developer for MCP clients, and pass it as Authorization: Bearer <key>"
 docker compose ps

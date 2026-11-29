@@ -1,8 +1,25 @@
 ################################################################################
+## Community edition only, and domestic mirrors for every build source.
+##
+## Edition: this deployment never passes an `ext` build context, so the `ext`
+## stage below stays the empty scratch stub, no extension code is compiled or
+## copied, and the runtime image sets GRIST_SERVER_EDITION=community so the
+## server stays on CoreCreate. Do not add --build-context=ext=... for this fork.
+##
+## Mirrors, all overridable with --build-arg:
+##   DOCKER_HUB_MIRROR  base and runtime images
+##   NPM_REGISTRY       yarn and npm packages
+##   PIP_INDEX          python packages for the data-engine sandbox
+##   APT_MIRROR         debian packages in the runtime image
+################################################################################
+
+ARG DOCKER_HUB_MIRROR=docker.1panel.live
+
+################################################################################
 ## The Grist source can be extended. This is a stub that can be overridden
 ## from command line, as:
 ##   docker buildx build -t ... --build-context=ext=<path> .
-## The code in <path> will then be built along with the rest of Grist.
+## Do not pass that context in this deployment: the build is community only.
 ################################################################################
 FROM scratch AS ext
 
@@ -10,7 +27,9 @@ FROM scratch AS ext
 ## Javascript build stage
 ################################################################################
 
-FROM node:22-trixie AS prod-builder
+FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie AS prod-builder
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
 
 # Install all node dependencies.
 WORKDIR /grist
@@ -21,26 +40,37 @@ ENV GRIST_SKIP_EXT_AUTOSETUP=1
 
 COPY package.json yarn.lock /grist/
 COPY buildtools/install_edition.sh /grist/buildtools/install_edition.sh
-RUN sed -i -e 's|https://registry.yarnpkg.com|https://registry.npmmirror.com|g' -e 's|https://registry.npmjs.org|https://registry.npmmirror.com|g' yarn.lock
+# Rewrite every registry host in the lockfile, including direct tarball pins such
+# as the neoip replacement for `ip`, so nothing is fetched from npmjs or yarnpkg.
+# package.json carries the same tarball URL in `resolutions`, so rewrite it too:
+# with --frozen-lockfile the lock entry key must keep matching the spec.
+RUN sed -i -e 's|https://registry.yarnpkg.com|'"${NPM_REGISTRY}"'|g' \
+           -e 's|https://registry.npmjs.org|'"${NPM_REGISTRY}"'|g' package.json yarn.lock
 RUN \
-  yarn install --prod --frozen-lockfile --verbose --network-timeout 600000
+  yarn install --prod --frozen-lockfile --verbose --network-timeout 600000 \
+    --registry ${NPM_REGISTRY}
 
 FROM prod-builder AS builder
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
 
 # Create node_modules with devDependencies to be able to build the app
 # Add at global level gyp deps to build sqlite3 for prod
 # then create node_modules_prod that will be the node_modules of final image
-RUN sed -i -e 's|https://registry.yarnpkg.com|https://registry.npmmirror.com|g' -e 's|https://registry.npmjs.org|https://registry.npmmirror.com|g' yarn.lock
+RUN sed -i -e 's|https://registry.yarnpkg.com|'"${NPM_REGISTRY}"'|g' \
+           -e 's|https://registry.npmjs.org|'"${NPM_REGISTRY}"'|g' package.json yarn.lock
 RUN \
-  yarn install --frozen-lockfile --verbose --network-timeout 600000
+  yarn install --frozen-lockfile --verbose --network-timeout 600000 \
+    --registry ${NPM_REGISTRY}
 
 # Install any extra node dependencies (at root level, to avoid having to wrestle
-# with merging them).
+# with merging them). The `ext` stage is the empty scratch stub here, so this
+# block is a no-op unless someone deliberately passes an ext build context.
 COPY --from=ext / /grist/ext
 RUN \
  mkdir /node_modules && \
  cd /grist/ext && \
- { if [ -e package.json ] ; then sed -i -e 's|https://registry.yarnpkg.com|https://registry.npmmirror.com|g' -e 's|https://registry.npmjs.org|https://registry.npmmirror.com|g' yarn.lock 2>/dev/null || true; yarn install --frozen-lockfile --modules-folder=/node_modules --verbose --network-timeout 600000 ; fi }
+ { if [ -e package.json ] ; then sed -i -e 's|https://registry.yarnpkg.com|'"${NPM_REGISTRY}"'|g' -e 's|https://registry.npmjs.org|'"${NPM_REGISTRY}"'|g' yarn.lock 2>/dev/null || true; yarn install --frozen-lockfile --modules-folder=/node_modules --verbose --network-timeout 600000 --registry ${NPM_REGISTRY} ; fi }
 
 # Build node code.
 COPY tsconfig.json /grist
@@ -67,7 +97,8 @@ COPY sandbox/pyodide /grist/sandbox/pyodide
 COPY sandbox/requirements.txt /grist/sandbox/requirements.txt
 # The pyodide data-engine sandbox is optional and only needed when
 # GRIST_SANDBOX_FLAVOR=pyodide. Building it downloads a large package set from S3,
-# which is slow or unreachable on some networks; pass 0 to skip it.
+# which is slow or unreachable on some networks; pass 0 to skip it. This
+# deployment uses the gvisor sandbox, so compose builds with 0.
 ARG BUILD_PYODIDE_SANDBOX=1
 RUN if [ "$BUILD_PYODIDE_SANDBOX" = "1" ]; then \
       cd /grist/sandbox/pyodide && make setup; \
@@ -77,21 +108,30 @@ RUN if [ "$BUILD_PYODIDE_SANDBOX" = "1" ]; then \
 ## MCP bridge (a separate package with its own lockfile: apps/mcp-bridge)
 ################################################################################
 
-FROM node:22-trixie AS mcp-builder
+FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie AS mcp-builder
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+
 WORKDIR /bridge
 COPY apps/mcp-bridge/package.json apps/mcp-bridge/package-lock.json ./
-RUN npm ci --registry https://registry.npmmirror.com --no-audit --no-fund
+# The lockfile records absolute tarball URLs; point them at the mirror too.
+RUN sed -i -e 's|https://registry.yarnpkg.com|'"${NPM_REGISTRY}"'|g' \
+           -e 's|https://registry.npmjs.org|'"${NPM_REGISTRY}"'|g' package-lock.json
+RUN npm ci --registry ${NPM_REGISTRY} --no-audit --no-fund
 COPY apps/mcp-bridge/tsconfig.json ./
 COPY apps/mcp-bridge/src ./src
-RUN npm run build && npm prune --omit=dev --registry https://registry.npmmirror.com
+RUN npm run build && npm prune --omit=dev --registry ${NPM_REGISTRY}
 
 ################################################################################
 ## Python collection stage
 ################################################################################
 
 # Fetch python3.11
-FROM python:3.11-slim-trixie AS collector-py3
-ENV PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+FROM ${DOCKER_HUB_MIRROR}/library/python:3.11-slim-trixie AS collector-py3
+
+ARG PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+
+ENV PIP_INDEX_URL=${PIP_INDEX}
 COPY sandbox/requirements.txt requirements.txt
 RUN \
   pip3 install -r requirements.txt
@@ -108,21 +148,21 @@ RUN \
 # If you'd like to use unmodified gvisor, you should be able to just drop
 # in the standard runsc binary and run the container with any extra permissions
 # it needs.
-FROM docker.io/gristlabs/gvisor-unprivileged:buster AS sandbox
+FROM ${DOCKER_HUB_MIRROR}/gristlabs/gvisor-unprivileged:buster AS sandbox
 
 ################################################################################
 ## Run-time stage
 ################################################################################
 
 # Now, start preparing final image.
-FROM node:22-trixie-slim
+FROM ${DOCKER_HUB_MIRROR}/library/node:22-trixie-slim
 
+ARG APT_MIRROR=mirrors.tuna.tsinghua.edu.cn
 ARG GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING=false
-ARG GRIST_EXT_FULL_EDITION_BASE_URL=https://grist-static.com/grist-full-edition
 
 # Use a reachable apt mirror. Debian trixie images use deb822 .sources files,
 # older ones use sources.list; the sed covers both and tolerates either being absent.
-RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g; s|security.debian.org|mirrors.tuna.tsinghua.edu.cn|g' \
+RUN sed -i 's|deb.debian.org|'"${APT_MIRROR}"'|g; s|security.debian.org|'"${APT_MIRROR}"'|g' \
     /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
 
 # Install curl for docker healthchecks, libexpat1 and libsqlite3-0 for python3
@@ -203,6 +243,7 @@ WORKDIR /grist
 # development.
 #
 ENV \
+  GRIST_SERVER_EDITION=community \
   GRIST_ORG_IN_PATH=true \
   GRIST_HOST=0.0.0.0 \
   GRIST_SERVE_SAME_ORIGIN=true \
@@ -210,11 +251,15 @@ ENV \
   GRIST_INST_DIR=/persist \
   GRIST_SESSION_COOKIE=grist_core \
   GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING=${GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING} \
-  GRIST_EXT_FULL_EDITION_BASE_URL=${GRIST_EXT_FULL_EDITION_BASE_URL} \
   GVISOR_FLAGS="-unprivileged -ignore-cgroups" \
   NODE_OPTIONS="--no-deprecation --disable-proto=delete" \
   NODE_ENV=production \
   TYPEORM_DATABASE=/persist/home.sqlite3
+
+# Explicitly empty, which disables the "switch to full edition" download
+# (bootstrapFullEdition.ts getBaseUrl treats "" as an air-gapped opt-out).
+# Leaving it unset would fall back to grist-static.com.
+ENV GRIST_EXT_FULL_EDITION_BASE_URL=
 
 EXPOSE 8484
 

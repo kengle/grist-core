@@ -5,7 +5,7 @@
 
 - 一台常开机器，固定局域网 IP（或 DHCP 保留），员工用浏览器访问。
 - **只暴露一个端口 443**；Grist 的 8484 与 Authelia 的 9091 都不发布。
-- 不做的部分：不接 LDAP/AD、不做 SSO/OIDC、不引入内网 DNS 服务器（解析靠公网 DNS 的私有 A 记录或客户端 hosts）。
+- 不做的部分：不接 LDAP/AD、不做 OAuth/OIDC、不引入内网 DNS 服务器（解析靠公网 DNS 的私有 A 记录或客户端 hosts）。浏览器登录仍由 Authelia forward auth 提供；MCP 客户端使用 Grist API key。
 ## 2. 方案 A：自有域名 + 私有 IP 的 A 记录（推荐）
 
 **DNS**：在你有权管理的公网域名上加 `A grist.example.org → 192.168.1.10`（私网地址）。

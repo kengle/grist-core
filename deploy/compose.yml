@@ -1,8 +1,23 @@
 ---
+# Explicit project name and container names. Without these, Compose derives both
+# from the directory name, and this directory is called "deploy", which reads
+# like a verb in `docker ps`.
+name: 'grist'
+
 # Caddy is the only public entry. Grist and the MCP bridge share one container.
+#
+# This deployment is community edition only:
+#   - the `grist` build passes no `additional_contexts`, so Dockerfile's `ext`
+#     stage stays the empty scratch stub and no extension code is compiled;
+#   - GRIST_SERVER_EDITION=community is set both in the image and in grist.env;
+#   - BUILD_PYODIDE_SANDBOX=0 skips the pyodide sandbox download.
+#
+# Every image and every build source goes through a domestic mirror. Override
+# any of these in deploy/.env (or the environment) without editing this file.
 services:
   lldap:
-    image: 'lldap/lldap:v0.6.3'
+    image: '${DOCKER_HUB_MIRROR:-docker.1panel.live}/lldap/lldap:v0.6.3'
+    container_name: 'grist-lldap'
     restart: 'unless-stopped'
     env_file:
       - './lldap.env'
@@ -19,7 +34,8 @@ services:
       start_period: '20s'
 
   authelia:
-    image: 'authelia/authelia:4.39.28'
+    image: '${DOCKER_HUB_MIRROR:-docker.1panel.live}/authelia/authelia:4.39.28'
+    container_name: 'grist-authelia'
     restart: 'unless-stopped'
     env_file:
       - './lldap.env'          # supplies AUTHELIA_AUTHENTICATION_BACKEND_LDAP_PASSWORD
@@ -29,19 +45,34 @@ services:
   grist:
     # Build from the repository root, or set GRIST_IMAGE to a published image.
     image: '${GRIST_IMAGE:-grist-merged:local}'
+    container_name: 'grist'
     build:
       context: '..'
       dockerfile: 'Dockerfile'
+      # No `additional_contexts`: the `ext` stage must stay the scratch stub so
+      # the build stays community edition. Adding `ext` here would compile the
+      # full-edition extensions into the image.
       args:
         BUILD_PYODIDE_SANDBOX: '0'
+        DOCKER_HUB_MIRROR: '${DOCKER_HUB_MIRROR:-docker.1panel.live}'
+        NPM_REGISTRY: '${NPM_REGISTRY:-https://registry.npmmirror.com}'
+        PIP_INDEX: '${PIP_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}'
+        APT_MIRROR: '${APT_MIRROR:-mirrors.tuna.tsinghua.edu.cn}'
     restart: 'unless-stopped'
     env_file:
       - './grist.env'
+    # These two win over grist.env, so an older or hand-edited grist.env cannot
+    # silently re-enable the full edition. An empty base URL disables the
+    # "switch to full edition" download.
+    environment:
+      GRIST_SERVER_EDITION: 'community'
+      GRIST_EXT_FULL_EDITION_BASE_URL: ''
     volumes:
       - '${DATA_ROOT:-./state}/grist:/persist'
 
   caddy:
-    image: 'caddy:2'
+    image: '${DOCKER_HUB_MIRROR:-docker.1panel.live}/library/caddy:2'
+    container_name: 'grist-caddy'
     restart: 'unless-stopped'
     environment:
       GRIST_SITE_DOMAIN: '${GRIST_SITE_DOMAIN:-}'
@@ -56,4 +87,7 @@ services:
       - 'caddy-data:/data'
 
 volumes:
+  # Named by Compose as <project>_caddy-data, i.e. grist_caddy-data. The project name is
+  # pinned above, so this stays stable; do not rename the project without migrating this
+  # volume, since it holds Caddy's local CA and every client would have to re-trust it.
   caddy-data:

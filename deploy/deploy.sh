@@ -76,6 +76,15 @@ fi
 # page reads "no templates" until someone puts documents in it and shares them publicly.
 ensure_template_org() {
     [ -n "$GRIST_TEMPLATE_ORG" ] || return 0
+    # Removing the boot key recreates the grist container just above, so wait for its own API to
+    # answer before asking it to create anything. On a re-run the container is already up.
+    i=0
+    while [ $i -lt 60 ]; do
+        if docker compose exec -T grist curl -fsS -o /dev/null \
+            -H "Remote-Email: $GRIST_ADMIN_EMAIL" \
+            http://127.0.0.1:8484/api/orgs 2>/dev/null; then break; fi
+        i=$((i + 1)); sleep 2
+    done
     docker compose exec -T \
         -e ADMIN_EMAIL="$GRIST_ADMIN_EMAIL" \
         -e TEMPLATE_ORG="$GRIST_TEMPLATE_ORG" \
@@ -112,7 +121,6 @@ say "  - wrote .env, grist.env, lldap.env and $DATA_ROOT/authelia/configuration.
 say "  - created the LLDAP user grist-admin ($GRIST_ADMIN_EMAIL) and added it to lldap_admin"
 say "  - created the LLDAP bind user svc-authelia and added it to lldap_strict_readonly"
 say "  - completed /boot/login and removed the boot key"
-say "  - made sure the template org '$GRIST_TEMPLATE_ORG' exists"
 say ""
 say "You still need to do:"
 say "  - open $URL and sign in with grist-admin (the LLDAP username, not the email; password: FIRST_USER_PASSWORD in lldap.env)"

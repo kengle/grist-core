@@ -10,6 +10,7 @@ import { AccountInfo,
   DOCTYPE_NORMAL,
   DOCTYPE_TEMPLATE,
   DOCTYPE_TUTORIAL,
+  EVERYONE_EMAIL,
   OrganizationProperties,
   PermissionDelta,
   PersonalSiteUsage } from "app/common/UserAPI";
@@ -1060,7 +1061,7 @@ export class ApiServer {
       owners: 0,
     };
     for (const [email, access] of Object.entries(delta.users)) {
-      if (email === "everyone@getgrist.com") { continue; }
+      if (email === EVERYONE_EMAIL) { continue; }
       if (access === null || access === "members") { continue; }
 
       numInvitedUsersByAccess[access] += 1;
@@ -1077,7 +1078,7 @@ export class ApiServer {
       });
     }
 
-    const publicAccess = delta.users["everyone@getgrist.com"];
+    const publicAccess = delta.users[EVERYONE_EMAIL];
     if (publicAccess !== undefined) {
       this._gristServer.getTelemetry().logEvent(
         mreq,

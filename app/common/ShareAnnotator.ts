@@ -37,7 +37,7 @@ export interface ShareAnnotations {
 }
 
 export interface ShareAnnotatorOptions {
-  supportEmail?: string;   // Known email address of the support user (e.g. support@getgrist.com).
+  supportEmail?: string;   // Known email address of the support user (GRIST_SUPPORT_EMAIL).
 }
 
 /**

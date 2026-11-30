@@ -55,7 +55,7 @@ export abstract class InstallAdmin {
 }
 
 // Considers the user whose email matches getEffectiveAdminEmail() to be the installation
-// admin, falling back to GRIST_SUPPORT_EMAIL (default support@getgrist.com) when no admin
+// admin, falling back to GRIST_SUPPORT_EMAIL (default support@mai-mang.com) when no admin
 // email is configured.
 export class SimpleInstallAdmin extends InstallAdmin {
   public constructor(private _dbManager: HomeDBManager) {

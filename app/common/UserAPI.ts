@@ -44,13 +44,13 @@ import omitBy from "lodash/omitBy";
 export type { FullUser, UserProfile };
 
 // Nominal email address of the anonymous user.
-export const ANONYMOUS_USER_EMAIL = "anon@getgrist.com";
+export const ANONYMOUS_USER_EMAIL = "anon@mai-mang.com";
 
 // Nominal email address of a user who, if you share with them, everyone gets access.
-export const EVERYONE_EMAIL = "everyone@getgrist.com";
+export const EVERYONE_EMAIL = "everyone@mai-mang.com";
 
 // Nominal email address of a user who can view anything (for thumbnails).
-export const PREVIEWER_EMAIL = "thumbnail@getgrist.com";
+export const PREVIEWER_EMAIL = "thumbnail@mai-mang.com";
 
 // A special 'docId' that means to create a new document.
 export const NEW_DOCUMENT_CODE = "new";
@@ -187,7 +187,7 @@ export interface Workspace extends WorkspaceProperties {
   // assembled from multiple personal organizations.
   // Not set when workspaces are all from the same organization.
 
-  // Set when the workspace belongs to support@getgrist.com. We expect only one such workspace
+  // Set when the workspace belongs to the support user (GRIST_SUPPORT_EMAIL). We expect only one such workspace
   // ("Examples & Templates"), containing sample documents.
   isSupportWorkspace?: boolean;
 }

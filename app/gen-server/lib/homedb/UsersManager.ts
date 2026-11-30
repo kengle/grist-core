@@ -41,7 +41,7 @@ function apiKeyGenerator(): string {
 // A special user allowed to add/remove both the EVERYONE_EMAIL and ANONYMOUS_USER_EMAIL to/from a resource.
 export const SUPPORT_EMAIL = appSettings.section("access").flag("supportEmail").requireString({
   envVar: "GRIST_SUPPORT_EMAIL",
-  defaultValue: "support@getgrist.com",
+  defaultValue: "support@mai-mang.com",
 });
 
 // A list of emails we don't expect to see logins for.

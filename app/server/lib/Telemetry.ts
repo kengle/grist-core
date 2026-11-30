@@ -15,6 +15,7 @@ import {
   TelemetryMetadataByLevel,
   TelemetryRetentionPeriod,
 } from "app/common/Telemetry";
+import { ANONYMOUS_USER_EMAIL } from "app/common/UserAPI";
 import { Activation } from "app/gen-server/entity/Activation";
 import { ActivationsManager } from "app/gen-server/lib/ActivationsManager";
 import { HomeDBManager } from "app/gen-server/lib/homedb/HomeDBManager";
@@ -280,7 +281,7 @@ export class Telemetry implements ITelemetry {
       }
       const email = authSession.normalizedEmail;
       if (email) {
-        isInternalUser = email !== "anon@getgrist.com" && email.endsWith("@getgrist.com");
+        isInternalUser = email !== ANONYMOUS_USER_EMAIL && email.endsWith("@mai-mang.com");
       }
       const org = authSession.org;
       if (org && !process.env.GRIST_SINGLE_ORG) {

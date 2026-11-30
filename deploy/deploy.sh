@@ -212,7 +212,9 @@ const getJson = async (url) => (await fetch(url, { headers })).json();
   const shared = await fetch(base + "/docs/" + docId + "/access", {
     method: "PATCH",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ delta: { users: { "everyone@getgrist.com": "viewers" } } }),
+    // The public "everyone" identity is a compile-time constant (EVERYONE_EMAIL in
+    // app/common/UserAPI.ts), not an environment variable, so it is spelled out here too.
+    body: JSON.stringify({ delta: { users: { "everyone@mai-mang.com": "viewers" } } }),
   });
   if (!shared.ok) {
     console.log("imported " + process.env.DOC_NAME + ", but could not share it publicly: HTTP " +

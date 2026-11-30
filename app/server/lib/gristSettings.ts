@@ -365,6 +365,17 @@ export const getInService = memoize((): ValueWithSource<boolean> => {
 });
 
 /**
+ * Whether every request takes its identity from a forwarded header instead of the session
+ * (`GRIST_IGNORE_SESSION`). In that mode the session holds no users, so anything that switches the
+ * session's active user has nothing to act on.
+ */
+export const getIgnoreSession = memoize((): boolean =>
+  appSettings.section("login").flag("skipSession").readBool({
+    envVar: "GRIST_IGNORE_SESSION",
+    defaultValue: false,
+  }) || false);
+
+/**
  * The environment variable for a setting that may be persisted in the database.
  *
  * Union of the values of {@link RestartRequiredSettingEnvVar} and {@link ReloadableSettingEnvVar}.

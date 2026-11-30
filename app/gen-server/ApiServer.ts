@@ -1,4 +1,5 @@
 import { ApiError } from "app/common/ApiError";
+import { normalizeEmail } from "app/common/emails";
 import { isAffirmative } from "app/common/gutil";
 import { FullUser } from "app/common/LoginSessionAPI";
 import { checkSubdomainValidity } from "app/common/orgNameUtils";
@@ -27,7 +28,8 @@ import { expressWrap } from "app/server/lib/expressWrap";
 import { RequestWithOrg } from "app/server/lib/extractOrg";
 import { GristServer } from "app/server/lib/GristServer";
 import { getCookieDomain } from "app/server/lib/gristSessions";
-import { getCanAnyoneCreateOrgs, getPersonalOrgsEnabled, getTemplateOrg } from "app/server/lib/gristSettings";
+import { getCanAnyoneCreateOrgs, getIgnoreSession, getPersonalOrgsEnabled,
+  getTemplateOrg } from "app/server/lib/gristSettings";
 import log from "app/server/lib/log";
 import { clearSessionCacheIfNeeded, getDocScope, getScope, integerParam,
   isParameterOn, optStringParam, sendOkReply, sendReply, stringParam } from "app/server/lib/requestUtils";
@@ -644,6 +646,14 @@ export class ApiServer {
         clearSessionCacheIfNeeded(req, { sessionID: mreq.sessionID });
         return sendOkReply(req, res, { email });
       } catch (e) {
+        // With GRIST_IGNORE_SESSION the session is not the identity source: every request carries
+        // its user in a forwarded header, and the org the browser is heading to comes from the URL.
+        // There is nothing to link in the session, so approve the switch, but only for a user this
+        // request is actually allowed to act as.
+        if (getIgnoreSession() && getUserProfiles(req).some(
+          u => normalizeEmail(u.email) === normalizeEmail(email))) {
+          return sendOkReply(req, res, { email });
+        }
         throw new ApiError("email not available", 403);
       }
     }));

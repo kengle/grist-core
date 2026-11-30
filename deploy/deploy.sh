@@ -147,6 +147,74 @@ const headers = { "Remote-Email": process.env.ADMIN_EMAIL, "Content-Type": "appl
 say ""
 ensure_template_org
 
+# Import every *.grist file sitting next to this script into the template org, so a fresh install
+# already has something to show. The name comes from the file name; a doc that is already there is
+# left alone, so re-running costs nothing. The import goes through POST /api/docs, which takes a
+# multipart upload plus the target workspace.
+import_template_docs() {
+    [ -n "$GRIST_TEMPLATE_ORG" ] || return 0
+    for file in *.grist; do
+        [ -e "$file" ] || continue
+        name=${file%.grist}
+        docker compose cp "$file" grist:/tmp/grist-template-import.grist >/dev/null || {
+            say "  warning: could not copy $file into the container"
+            continue
+        }
+        docker compose exec -T \
+            -e ADMIN_EMAIL="$GRIST_ADMIN_EMAIL" \
+            -e TEMPLATE_ORG="$GRIST_TEMPLATE_ORG" \
+            -e DOC_NAME="$name" \
+            grist node -e '
+const fs = require("fs");
+const base = "http://127.0.0.1:8484/api";
+const headers = { "Remote-Email": process.env.ADMIN_EMAIL };
+const getJson = async (url) => (await fetch(url, { headers })).json();
+(async () => {
+  const orgs = await getJson(base + "/orgs");
+  const org = orgs.find((o) => o.domain === process.env.TEMPLATE_ORG);
+  if (!org) {
+    console.log("no template org: " + process.env.TEMPLATE_ORG);
+    process.exitCode = 1;
+    return;
+  }
+  const workspaces = await getJson(base + "/orgs/" + org.id + "/workspaces");
+  const ws = workspaces[0];
+  if (!ws) {
+    console.log("template org has no workspace");
+    process.exitCode = 1;
+    return;
+  }
+  if ((ws.docs || []).some((d) => d.name === process.env.DOC_NAME)) {
+    console.log("template already imported: " + process.env.DOC_NAME);
+    return;
+  }
+  const body = new FormData();
+  body.append("upload", new Blob([fs.readFileSync("/tmp/grist-template-import.grist")]),
+    process.env.DOC_NAME + ".grist");
+  body.append("workspaceId", String(ws.id));
+  body.append("documentName", process.env.DOC_NAME);
+  // Forward-auth identity counts as ambient, not explicit, so Grist asks mutating requests for a
+  // header a cross-site form could not set. FormData sets its own Content-Type, so send this one.
+  const resp = await fetch(base + "/docs", {
+    method: "POST",
+    headers: { ...headers, "X-Requested-With": "XMLHttpRequest" },
+    body,
+  });
+  if (!resp.ok) {
+    console.log("import failed: HTTP " + resp.status + " " + (await resp.text()).slice(0, 300));
+    process.exitCode = 1;
+    return;
+  }
+  console.log("imported template: " + process.env.DOC_NAME);
+})();
+' || say "  warning: could not import $file"
+        docker compose exec -T grist rm -f /tmp/grist-template-import.grist >/dev/null 2>&1 || true
+    done
+}
+
+say ""
+import_template_docs
+
 say ""
 say "Done by this script:"
 say "  - wrote .env, grist.env, lldap.env and $DATA_ROOT/authelia/configuration.yml"

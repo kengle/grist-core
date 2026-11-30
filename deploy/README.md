@@ -87,6 +87,11 @@ list. The org starts empty, so `/p/templates` reads "no templates" until someone
 shares them publicly. The org-level `everyone@` grant is refused by Grist, so public sharing has to be
 set per document. A re-run finds the org and skips creating it.
 
+Any `*.grist` file placed in `deploy/` is then imported into that org, named after the file, and
+skipped if a document of that name is already there. The import goes through `POST /api/docs` as a
+multipart upload, using the install-admin identity on the container's loopback. Imported documents
+start private (owners only), so share each one publicly before other people see it in the gallery.
+
 Accounts: LLDAP's own `admin` user is the directory administrator, not a Grist user - do not reuse the
 name for a person. `bootstrap.sh` creates `grist-admin` with the email you passed as `GRIST_ADMIN_EMAIL`; its
 password is `FIRST_USER_PASSWORD` in `lldap.env`. Grist's install-admin gate compares the request user's

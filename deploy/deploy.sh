@@ -16,6 +16,7 @@ DATA_ROOT=${DATA_ROOT:-./state}
 # grist.env holds values with spaces (GVISOR_FLAGS), so read the two keys instead of sourcing it.
 GRIST_BOOT_KEY=$(sed -n 's/^GRIST_BOOT_KEY=//p' grist.env)
 GRIST_ADMIN_EMAIL=$(sed -n 's/^GRIST_ADMIN_EMAIL=//p' grist.env)
+GRIST_TEMPLATE_ORG=$(sed -n 's/^GRIST_TEMPLATE_ORG=//p' grist.env)
 # 443 is implicit in an https URL; any other port has to be spelled out.
 URL="https://$GRIST_SITE_DOMAIN"
 [ "$PUBLIC_PORT" = "443" ] || URL="$URL:$PUBLIC_PORT"
@@ -70,12 +71,48 @@ else
     say "boot key removed: /boot can no longer sign anyone in"
 fi
 
+# GRIST_TEMPLATE_ORG names an org by its "domain", which has to exist before the templates page
+# can show anything. Create it once; later runs find it and skip. The org starts empty, so the
+# page reads "no templates" until someone puts documents in it and shares them publicly.
+ensure_template_org() {
+    [ -n "$GRIST_TEMPLATE_ORG" ] || return 0
+    docker compose exec -T \
+        -e ADMIN_EMAIL="$GRIST_ADMIN_EMAIL" \
+        -e TEMPLATE_ORG="$GRIST_TEMPLATE_ORG" \
+        grist node -e '
+const base = "http://127.0.0.1:8484/api";
+const headers = { "Remote-Email": process.env.ADMIN_EMAIL, "Content-Type": "application/json" };
+(async () => {
+  const orgs = await (await fetch(base + "/orgs", { headers })).json();
+  if (orgs.some((o) => o.domain === process.env.TEMPLATE_ORG)) {
+    console.log("template org already exists: " + process.env.TEMPLATE_ORG);
+    return;
+  }
+  const resp = await fetch(base + "/orgs", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name: "Templates", domain: process.env.TEMPLATE_ORG }),
+  });
+  if (!resp.ok) {
+    console.log("could not create template org: HTTP " + resp.status + " " + (await resp.text()));
+    process.exitCode = 1;
+    return;
+  }
+  console.log("created template org: " + process.env.TEMPLATE_ORG);
+})();
+' || say "  warning: could not create the template org; the templates page will stay empty"
+}
+
+say ""
+ensure_template_org
+
 say ""
 say "Done by this script:"
 say "  - wrote .env, grist.env, lldap.env and $DATA_ROOT/authelia/configuration.yml"
 say "  - created the LLDAP user grist-admin ($GRIST_ADMIN_EMAIL) and added it to lldap_admin"
 say "  - created the LLDAP bind user svc-authelia and added it to lldap_strict_readonly"
 say "  - completed /boot/login and removed the boot key"
+say "  - made sure the template org '$GRIST_TEMPLATE_ORG' exists"
 say ""
 say "You still need to do:"
 say "  - open $URL and sign in with grist-admin (the LLDAP username, not the email; password: FIRST_USER_PASSWORD in lldap.env)"

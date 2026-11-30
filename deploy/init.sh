@@ -106,7 +106,7 @@ GRIST_FORWARD_AUTH_HEADER=Remote-Email
 # cookie leaves the browser stuck on @Guest.
 GRIST_IGNORE_SESSION=true
 GRIST_FORWARD_AUTH_LOGOUT_PATH=/authelia/logout
-GRIST_TEMPLATE_ORG=
+GRIST_TEMPLATE_ORG=templates
 GRIST_API_BASE=http://127.0.0.1:8484/api
 EOF
 

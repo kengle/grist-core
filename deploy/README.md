@@ -76,6 +76,13 @@ activation row (`ActivationsManager.current`). Leaving either in place keeps a l
 step. To get the boot key back, add `GRIST_BOOT_KEY=<any long secret>` to `grist.env` and run
 `docker compose up -d grist`.
 
+After that, `deploy.sh` makes sure an org with the domain `templates` exists, because `grist.env`
+sets `GRIST_TEMPLATE_ORG=templates`. Grist reads that value from the environment, so it does not care
+whether the org exists yet, but the templates page does: until the org exists, the page has nothing to
+list. The org starts empty, so `/p/templates` reads "no templates" until someone adds documents and
+shares them publicly. The org-level `everyone@` grant is refused by Grist, so public sharing has to be
+set per document. A re-run finds the org and skips creating it.
+
 Accounts: LLDAP's own `admin` user is the directory administrator, not a Grist user - do not reuse the
 name for a person. `bootstrap.sh` creates `grist-admin` with the email you passed as `GRIST_ADMIN_EMAIL`; its
 password is `FIRST_USER_PASSWORD` in `lldap.env`. Grist's install-admin gate compares the request user's

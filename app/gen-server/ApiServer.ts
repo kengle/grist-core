@@ -325,7 +325,12 @@ export class ApiServer {
         throw new ApiError("Template org is not configured", 501);
       }
 
-      const query = await this._dbManager.getOrgWorkspaces(getScope(req), templateOrg);
+      // Anyone who can sign in should be able to browse the templates, not just members of the
+      // template org. Public documents are openable but deliberately not listable, so the listing
+      // keeps only documents this request could open, using the same check as the document
+      // endpoints. See getTemplateWorkspaces.
+      const query = await this._dbManager.getTemplateWorkspaces(
+        templateOrg, getScope(req).userId);
       return sendReply(req, res, query);
     }));
 

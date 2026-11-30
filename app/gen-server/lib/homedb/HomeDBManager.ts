@@ -877,6 +877,40 @@ export class HomeDBManager implements HomeDBAuth {
   }
 
   /**
+   * List an organization's workspaces for the template gallery, keeping only the documents this
+   * viewer could actually open.
+   *
+   * Public documents may be opened but are not listable (see AccessStyle), so a permission-scoped
+   * listing returns nothing to a non-member. Instead, list the org as its owner, then decide each
+   * document on its own with the same check the document endpoints make. The gallery therefore
+   * cannot offer a document that then refuses to open.
+   */
+  public async getTemplateWorkspaces(orgKey: string | number,
+    viewerId: number): Promise<QueryResult<Workspace[]>> {
+    const org = await this._wherePlainOrg(this._orgs(), orgKey).getOne();
+    if (!org) { return { status: 404, errMessage: "no such organization" }; }
+
+    const listed = await this.getOrgWorkspaces({ userId: org.ownerId }, orgKey);
+    if (listed.status !== 200 || !listed.data) { return listed; }
+
+    const data: any[] = [];
+    for (const ws of listed.data) {
+      const docs: any[] = [];
+      for (const doc of ws.docs) {
+        const auth = await this.getDocAuthCached({
+          urlId: doc.urlId ?? doc.id, userId: viewerId, org: String(orgKey),
+        });
+        if (!auth.access) { continue; }
+        docs.push({ ...doc, access: auth.access });
+      }
+      // A workspace with nothing this viewer can open is noise in a template gallery.
+      if (docs.length === 0) { continue; }
+      data.push({ ...ws, docs, access: "viewers" });
+    }
+    return { status: 200, data };
+  }
+
+  /**
    * Returns a QueryResult for the workspace with the given workspace id. The workspace
    * includes nested Docs.
    */

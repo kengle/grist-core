@@ -89,8 +89,17 @@ set per document. A re-run finds the org and skips creating it.
 
 Any `*.grist` file placed in `deploy/` is then imported into that org, named after the file, and
 skipped if a document of that name is already there. The import goes through `POST /api/docs` as a
-multipart upload, using the install-admin identity on the container's loopback. Imported documents
-start private (owners only), so share each one publicly before other people see it in the gallery.
+multipart upload, using the install-admin identity on the container's loopback.
+
+Each newly imported document is then shared with `everyone@getgrist.com` as a viewer, so anyone who
+reaches it can read it. A re-run leaves an existing document's sharing alone, so a template someone
+deliberately made private stays that way.
+
+The share is per document because Grist refuses an `everyone@` grant on an org ("This user cannot
+share with everyone at top level"), and a workspace-level grant does not help either. Note what that
+does and does not buy: `/api/templates/`, which the templates page calls, still answers 403 for anyone
+who is not a member of the templates org, so the gallery is browsable by the org's members only. Add
+people to that org as viewers if they should see it there.
 
 Accounts: LLDAP's own `admin` user is the directory administrator, not a Grist user - do not reuse the
 name for a person. `bootstrap.sh` creates `grist-admin` with the email you passed as `GRIST_ADMIN_EMAIL`; its

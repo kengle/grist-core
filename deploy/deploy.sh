@@ -205,7 +205,21 @@ const getJson = async (url) => (await fetch(url, { headers })).json();
     process.exitCode = 1;
     return;
   }
-  console.log("imported template: " + process.env.DOC_NAME);
+  const docId = await resp.json();
+  // A template is only useful if other people can see it. Grist refuses an everyone@ grant at the
+  // org level, so share each document. Applies to the document just imported; a re-run finds it
+  // already present and leaves its sharing as it is.
+  const shared = await fetch(base + "/docs/" + docId + "/access", {
+    method: "PATCH",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ delta: { users: { "everyone@getgrist.com": "viewers" } } }),
+  });
+  if (!shared.ok) {
+    console.log("imported " + process.env.DOC_NAME + ", but could not share it publicly: HTTP " +
+      shared.status + " " + (await shared.text()).slice(0, 300));
+    return;
+  }
+  console.log("imported template and shared it publicly: " + process.env.DOC_NAME);
 })();
 ' || say "  warning: could not import $file"
         docker compose exec -T grist rm -f /tmp/grist-template-import.grist >/dev/null 2>&1 || true

@@ -167,7 +167,6 @@ export const getCommonUrls = () => withAdminDefinedUrls({
   helpCloudStorage: "https://support.getgrist.com/install/cloud-storage",
   integrators: "https://support.getgrist.com/integrators/",
   editionComparison: "https://www.getgrist.com/grist-edition-comparison/",
-  mcp: "https://support.getgrist.com/mcp/",
   freeCoachingCall: getFreeCoachingCallUrl(),
   contactSupport: getContactSupportUrl(),
   termsOfService: getTermsOfServiceUrl(),

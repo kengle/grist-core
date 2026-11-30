@@ -45,7 +45,6 @@ export const ICommonUrls = t.iface([], {
   "helpCloudStorage": "string",
   "integrators": "string",
   "editionComparison": "string",
-  "mcp": "string",
   "freeCoachingCall": t.union("string", "undefined"),
   "contactSupport": "string",
   "termsOfService": t.union("string", "undefined"),

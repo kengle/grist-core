@@ -42,7 +42,6 @@ export interface ICommonUrls {
   helpCloudStorage: string;
   integrators: string;
   editionComparison: string;
-  mcp: string; // Support doc for connecting an AI assistant via the MCP server.
 
   // If set, show a popup during onboarding to schedule a free 1-on-1 coaching call
   // with this URL (e.g. email address, meeting scheduling tool). Only works on getgrist.com.

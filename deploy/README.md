@@ -46,6 +46,10 @@ All build inputs go through mainland mirrors. Override any of them in `deploy/.e
 `compose.yml` applies the first one to every `image:` and passes all four to the `grist` build as
 `--build-arg`, so a plain `./deploy.sh` needs no extra flags.
 
+`deploy.sh` pulls the six images it needs one at a time, with three attempts each, before Compose
+starts. BuildKit asks for all base-image metadata at once and the registry mirrors answer that burst
+with 403 Forbidden; pulling sequentially first sidesteps it, and images already present are skipped.
+
 Notes on the choices:
 
 - The registry mirror has to carry `gristlabs/gvisor-unprivileged`, which the DaoCloud mirror refuses

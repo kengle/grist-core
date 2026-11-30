@@ -4,14 +4,48 @@
 set -eu
 cd "$(dirname "$0")"
 
+say() { printf '%s\n' "$*"; }
+
+# Pull each image the build and the stack need, one at a time, before Compose starts. BuildKit asks
+# for every base image's metadata at once, and the registry mirrors tend to answer that burst with
+# 403 Forbidden; pulling sequentially first keeps the build itself off the network. Images already
+# present are skipped, so a rebuild costs nothing.
+prepull_images() {
+    mirror=${DOCKER_HUB_MIRROR:-docker.1panel.live}
+    for image in \
+        "$mirror/library/node:22-trixie-slim" \
+        "$mirror/library/python:3.11-slim-trixie" \
+        "$mirror/gristlabs/gvisor-unprivileged:buster" \
+        "$mirror/library/caddy:2" \
+        "$mirror/authelia/authelia:4.39.28" \
+        "$mirror/lldap/lldap:v0.6.3"; do
+        if docker image inspect "$image" >/dev/null 2>&1; then
+            say "have: $image"
+            continue
+        fi
+        attempt=1
+        while [ $attempt -le 3 ]; do
+            if docker pull -q "$image" >/dev/null 2>&1; then
+                say "pulled: $image"
+                break
+            fi
+            attempt=$((attempt + 1))
+            if [ $attempt -le 3 ]; then sleep 5; fi
+        done
+        if ! docker image inspect "$image" >/dev/null 2>&1; then
+            say "warning: could not pull $image; letting the build try anyway"
+        fi
+    done
+}
+
 ./init.sh
+. ./.env
+prepull_images
+
 docker compose up -d lldap
 ./bootstrap.sh
 docker compose up -d
 
-# Wait for Grist, then hand it the boot key and the admin email. Without this every API
-# call answers "Grist is not yet configured".
-. ./.env
 DATA_ROOT=${DATA_ROOT:-./state}
 # grist.env holds values with spaces (GVISOR_FLAGS), so read the two keys instead of sourcing it.
 GRIST_BOOT_KEY=$(sed -n 's/^GRIST_BOOT_KEY=//p' grist.env)
@@ -20,8 +54,6 @@ GRIST_TEMPLATE_ORG=$(sed -n 's/^GRIST_TEMPLATE_ORG=//p' grist.env)
 # 443 is implicit in an https URL; any other port has to be spelled out.
 URL="https://$GRIST_SITE_DOMAIN"
 [ "$PUBLIC_PORT" = "443" ] || URL="$URL:$PUBLIC_PORT"
-say() { printf '%s\n' "$*"; }
-
 say "waiting for Grist on $URL ..."
 i=0
 RESOLVE="--resolve $GRIST_SITE_DOMAIN:$PUBLIC_PORT:127.0.0.1"

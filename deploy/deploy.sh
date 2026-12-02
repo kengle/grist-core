@@ -1,50 +1,27 @@
 #!/bin/sh
-# One shot: generate configuration, start LLDAP, create the bind account, finish Grist's
-# first-run setup, then start everything. Safe to re-run.
+# Start this deployment from images that are already prepared: init.sh wrote the configuration and
+# pulled the images, build-grist-image.sh built the Grist image. This script only runs the stack and
+# finishes Grist's first-run setup. Safe to re-run.
 set -eu
+
 cd "$(dirname "$0")"
+. ./common.sh
 
-say() { printf '%s\n' "$*"; }
+require_docker
 
-# Pull each image the build and the stack need, one at a time, before Compose starts. BuildKit asks
-# for every base image's metadata at once, and the registry mirrors tend to answer that burst with
-# 403 Forbidden; pulling sequentially first keeps the build itself off the network. Images already
-# present are skipped, so a rebuild costs nothing.
-prepull_images() {
-    mirror=${DOCKER_HUB_MIRROR:-docker.1panel.live}
-    for image in \
-        "$mirror/library/node:22-trixie-slim" \
-        "$mirror/library/python:3.11-slim-trixie" \
-        "$mirror/gristlabs/gvisor-unprivileged:buster" \
-        "$mirror/library/caddy:2" \
-        "$mirror/authelia/authelia:4.39.28" \
-        "$mirror/lldap/lldap:v0.6.3"; do
-        if docker image inspect "$image" >/dev/null 2>&1; then
-            say "have: $image"
-            continue
-        fi
-        attempt=1
-        while [ $attempt -le 3 ]; do
-            if docker pull -q "$image" >/dev/null 2>&1; then
-                say "pulled: $image"
-                break
-            fi
-            attempt=$((attempt + 1))
-            if [ $attempt -le 3 ]; then sleep 5; fi
-        done
-        if ! docker image inspect "$image" >/dev/null 2>&1; then
-            say "warning: could not pull $image; letting the build try anyway"
-        fi
-    done
-}
+[ -f .env ] || fail ".env is missing; run ./init.sh first"
+[ -f grist.env ] || fail "grist.env is missing; run ./init.sh first"
+[ -f lldap.env ] || fail "lldap.env is missing; run ./init.sh first"
 
-./init.sh
 . ./.env
-prepull_images
+GRIST_IMAGE=${GRIST_IMAGE:-grist-merged:local}
+require_images $(runtime_images)
+docker image inspect "$GRIST_IMAGE" >/dev/null 2>&1 ||
+    fail "the Grist image $GRIST_IMAGE is missing; run ./build-grist-image.sh first"
 
-docker compose up -d lldap
+compose up -d lldap
 ./bootstrap.sh
-docker compose up -d
+compose up -d
 
 DATA_ROOT=${DATA_ROOT:-./state}
 # grist.env holds values with spaces (GVISOR_FLAGS), so read the two keys instead of sourcing it.
@@ -78,7 +55,7 @@ else
         say "$BODY"
         say ""
         say "Last lines from the containers:"
-        docker compose logs --tail=20 grist caddy 2>&1 || true
+        compose logs --tail=20 grist caddy 2>&1 || true
         exit 1
     fi
     say "Grist setup complete: install admin is $GRIST_ADMIN_EMAIL"
@@ -90,7 +67,7 @@ else
     # reveal that one. Re-adding the line to grist.env restores the boot key.
     say ""
     say "removing the boot key ..."
-    docker compose exec -T grist curl -sS -f -o /dev/null \
+    compose exec -T grist curl -sS -f -o /dev/null \
         -X PATCH http://127.0.0.1:8484/api/install/prefs \
         -H 'Content-Type: application/json' \
         -H "Remote-Email: $GRIST_ADMIN_EMAIL" \
@@ -99,7 +76,7 @@ else
     grep -v '^GRIST_BOOT_KEY=' grist.env > grist.env.tmp || true
     mv grist.env.tmp grist.env
     chmod 600 grist.env
-    docker compose up -d grist >/dev/null
+    compose up -d grist >/dev/null
     say "boot key removed: /boot can no longer sign anyone in"
 fi
 
@@ -112,12 +89,12 @@ ensure_template_org() {
     # answer before asking it to create anything. On a re-run the container is already up.
     i=0
     while [ $i -lt 60 ]; do
-        if docker compose exec -T grist curl -fsS -o /dev/null \
+        if compose exec -T grist curl -fsS -o /dev/null \
             -H "Remote-Email: $GRIST_ADMIN_EMAIL" \
             http://127.0.0.1:8484/api/orgs 2>/dev/null; then break; fi
         i=$((i + 1)); sleep 2
     done
-    docker compose exec -T \
+    compose exec -T \
         -e ADMIN_EMAIL="$GRIST_ADMIN_EMAIL" \
         -e TEMPLATE_ORG="$GRIST_TEMPLATE_ORG" \
         grist node -e '
@@ -156,11 +133,11 @@ import_template_docs() {
     for file in *.grist; do
         [ -e "$file" ] || continue
         name=${file%.grist}
-        docker compose cp "$file" grist:/tmp/grist-template-import.grist >/dev/null || {
+        compose cp "$file" grist:/tmp/grist-template-import.grist >/dev/null || {
             say "  warning: could not copy $file into the container"
             continue
         }
-        docker compose exec -T \
+        compose exec -T \
             -e ADMIN_EMAIL="$GRIST_ADMIN_EMAIL" \
             -e TEMPLATE_ORG="$GRIST_TEMPLATE_ORG" \
             -e DOC_NAME="$name" \
@@ -224,7 +201,7 @@ const getJson = async (url) => (await fetch(url, { headers })).json();
   console.log("imported template and shared it publicly: " + process.env.DOC_NAME);
 })();
 ' || say "  warning: could not import $file"
-        docker compose exec -T grist rm -f /tmp/grist-template-import.grist >/dev/null 2>&1 || true
+        compose exec -T grist rm -f /tmp/grist-template-import.grist >/dev/null 2>&1 || true
     done
 }
 
@@ -243,4 +220,4 @@ say "  - open $URL and sign in with grist-admin (the LLDAP username, not the ema
 say "  - change that password at http://127.0.0.1:$LLDAP_WEB_PORT (LLDAP, user grist-admin)"
 say "  - add more people at the same page, and put them in lldap_admin if they need admin rights"
 say "  - create a Grist API key under Account settings / Developer for MCP clients, and pass it as Authorization: Bearer <key>"
-docker compose ps
+compose ps

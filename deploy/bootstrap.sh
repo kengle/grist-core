@@ -1,10 +1,11 @@
 #!/bin/sh
 # Create the LLDAP bind account Authelia needs.
 # NOTE: LLDAP's own `admin` account is never modified here. Its password comes only from
-# LLDAP_LDAP_USER_PASS, and no step of this script may overwrite it., then add it to the read-only group.
-# Run after `docker compose up -d lldap` and before the first `up -d` of Authelia.
+# LLDAP_LDAP_USER_PASS, and no step of this script may overwrite it.
+# Run after `./deploy.sh` has started LLDAP; deploy.sh calls this itself.
 set -eu
 cd "$(dirname "$0")"
+. ./common.sh
 
 . ./.env
 . ./lldap.env
@@ -13,7 +14,6 @@ GRIST_ADMIN_EMAIL=${GRIST_ADMIN_EMAIL:-$(sed -n 's/^GRIST_ADMIN_EMAIL=//p' grist
 SERVICE_EMAIL_DOMAIN=${SERVICE_EMAIL_DOMAIN:-$(printf '%s' "$GRIST_ADMIN_EMAIL" | sed 's/.*@//')}
 WEB=${LLDAP_WEB_PORT:-17170}
 
-say() { printf '%s\n' "$*"; }
 b64() { openssl rand -base64 "$1" | tr -d '\n'; }
 
 say "waiting for LLDAP on 127.0.0.1:$WEB ..."
@@ -50,7 +50,7 @@ case "$RESULT" in
 esac
 
 # 3. Give it the password from lldap.env (passed as an environment variable, never in the host command line).
-docker compose exec -T -e LLDAP_USER_PASSWORD="$SVC_AUTHELIA_PASSWORD" lldap \
+compose exec -T -e LLDAP_USER_PASSWORD="$SVC_AUTHELIA_PASSWORD" lldap \
     /app/lldap_set_password -b http://localhost:17170 --admin-username admin \
     --admin-password "$LLDAP_LDAP_USER_PASS" -u svc-authelia >/dev/null \
     && say "password set for svc-authelia"
@@ -75,7 +75,7 @@ case "$RESULT" in
     *'"createUser"'*) say "created user grist-admin ($GRIST_ADMIN_EMAIL), not a directory administrator" ;;
     *) say "could not create grist-admin: $RESULT"; exit 1 ;;
 esac
-docker compose exec -T -e LLDAP_USER_PASSWORD="$FIRST_PASSWORD" lldap \
+compose exec -T -e LLDAP_USER_PASSWORD="$FIRST_PASSWORD" lldap \
     /app/lldap_set_password -b http://localhost:17170 --admin-username admin \
     --admin-password "$LLDAP_LDAP_USER_PASS" -u grist-admin >/dev/null \
     && say "password set for grist-admin (FIRST_USER_PASSWORD in lldap.env)"
@@ -87,4 +87,4 @@ gql "{\"query\":\"mutation{addUserToGroup(userId:\\\"svc-authelia\\\",groupId:$G
     && say "svc-authelia added to lldap_strict_readonly (group $GROUP_ID)"
 say ""
 say "Now create your own people at http://127.0.0.1:$WEB (admin password: LLDAP_LDAP_USER_PASS in lldap.env),"
-say "They need no LLDAP group to log in; lldap_admin is only for directory administrators (like admin). Then: docker compose up -d"
+say "They need no LLDAP group to log in; lldap_admin is only for directory administrators (like admin)."

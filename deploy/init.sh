@@ -1,9 +1,12 @@
 #!/bin/sh
-# Generate the secrets and configuration this deployment needs. Safe to re-run:
-# anything that already exists is left alone.
+# Prepare this deployment: write the configuration the other scripts read, and pull the images
+# they need. Starts nothing. Safe to re-run: only what is missing gets created or pulled.
 set -eu
 
 cd "$(dirname "$0")"
+. ./common.sh
+
+require_docker
 
 GRIST_SITE_DOMAIN=${GRIST_SITE_DOMAIN:?GRIST_SITE_DOMAIN must be set explicitly, for example g.example.org}
 PUBLIC_PORT=${PUBLIC_PORT:-443}
@@ -23,7 +26,23 @@ PUBLIC_URL="https://$GRIST_SITE_DOMAIN"
 [ "$PUBLIC_PORT" = "443" ] || PUBLIC_URL="$PUBLIC_URL:$PUBLIC_PORT"
 BOOT_KEY=${BOOT_KEY:-$(openssl rand -hex 12)}
 
-say() { printf '%s\n' "$*"; }
+# Refuse to continue with configuration from another domain or port: grist.env and the rendered
+# Authelia configuration bake both into URLs, so a stale .env silently produces links that point
+# at the wrong host. Checked before anything is written, and before pulling images.
+if [ -f grist.env ]; then
+    FOUND_URL=$(sed -n 's/^APP_HOME_URL=//p' grist.env)
+    [ "$FOUND_URL" = "$PUBLIC_URL/" ] || {
+        say ""
+        say "!!!!!!!!!!!!!!!!!!!!!!!! CONFIGURATION MISMATCH !!!!!!!!!!!!!!!!!!!!!!!!"
+        say "grist.env has APP_HOME_URL=$FOUND_URL"
+        say "this run expects APP_HOME_URL=$PUBLIC_URL/"
+        say ""
+        say "Run ./reset.sh to start over, or pass the domain this deployment was built for."
+        say "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        exit 1
+    }
+fi
+
 hex() { openssl rand -hex "$1"; }
 b64() { openssl rand -base64 "$1" | tr -d '\n'; }
 
@@ -137,31 +156,17 @@ fi
 
 say ""
 say "NOTE: GRIST_ADMIN_EMAIL was derived from GRIST_SITE_DOMAIN: $GRIST_ADMIN_EMAIL" 2>/dev/null || true
+
+# Pull everything the later steps use, so build-grist-image.sh and deploy.sh never need the network.
+. ./.env
+say ""
+say "== images"
+pull_missing_images
+
 say ""
 say "Next steps:"
-say "  1. docker compose up -d --build"
-say "  2. open http://127.0.0.1:$LLDAP_WEB_PORT (user 'admin', password in lldap.env: LLDAP_LDAP_USER_PASS)"
-say "     - create the people you need under $BASE_DN"
-say "     - create the bind account 'svc-authelia' and set its password to SVC_AUTHELIA_PASSWORD (also in lldap.env)"
-say "     - add 'svc-authelia' to the built-in group lldap_strict_readonly, and your own account to lldap_admin"
-say "  3. open $PUBLIC_URL and sign in with one of those accounts"
+say "  1. ./build-grist-image.sh   build the Grist image from these base images"
+say "  2. ./deploy.sh              start the stack and finish first-run setup"
 say ""
 say "Back up $DATA_ROOT (documents, directory and Authelia state live there). One tar covers it all."
 say "authelia/configuration.yml and the *.env files hold secrets: keep them out of git."
-
-# Refuse to continue with configuration from another domain or port: grist.env and the
-# rendered Authelia configuration bake both into URLs, so a stale .env silently produces
-# links that point at the wrong host.
-EXPECTED_URL="$PUBLIC_URL"
-if [ -f grist.env ]; then
-    FOUND_URL=$(sed -n 's/^APP_HOME_URL=//p' grist.env)
-    if [ "$FOUND_URL" != "$EXPECTED_URL/" ]; then
-        say ""
-        say "!!!!!!!!!!!!!!!!!!!!!!!! CONFIGURATION MISMATCH !!!!!!!!!!!!!!!!!!!!!!!!"
-        say "grist.env has APP_HOME_URL=$FOUND_URL"
-        say "this run expects APP_HOME_URL=$EXPECTED_URL/"
-        say "Delete .env, grist.env, lldap.env and state/, then run this script again."
-        say "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
-        exit 1
-    fi
-fi

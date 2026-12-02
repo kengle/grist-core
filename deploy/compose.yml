@@ -44,7 +44,7 @@ services:
 
   grist:
     # Build from the repository root, or set GRIST_IMAGE to a published image.
-    image: '${GRIST_IMAGE:-grist-merged:local}'
+    image: '${GRIST_IMAGE:-grist-core:local}'
     container_name: 'grist'
     build:
       context: '..'

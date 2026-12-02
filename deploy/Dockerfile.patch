@@ -17,12 +17,12 @@
 #   cp -a _build static /tmp/grist-patch/
 #   rm -f /tmp/grist-patch/static/test.bundle.js*
 #   cp -a sandbox/grist /tmp/grist-patch/sandbox/
-#   docker buildx build --load -t grist-merged:<commit> -f deploy/Dockerfile.patch /tmp/grist-patch
+#   docker buildx build --load -t grist-core:<commit> -f deploy/Dockerfile.patch /tmp/grist-patch
 #
-# Then set GRIST_IMAGE=grist-merged:<commit> in deploy/.env and run
-# `docker compose up -d grist`. To roll back, set GRIST_IMAGE back to grist-merged:local
+# Then set GRIST_IMAGE=grist-core:<commit> in deploy/.env and run
+# `docker compose up -d grist`. To roll back, set GRIST_IMAGE back to grist-core:local
 # and recreate the container the same way.
-FROM grist-merged:local
+FROM grist-core:local
 
 COPY _build /grist/_build
 COPY static /grist/static

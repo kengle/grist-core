@@ -14,7 +14,7 @@ require_docker
 [ -f lldap.env ] || fail "lldap.env is missing; run ./init.sh first"
 
 . ./.env
-GRIST_IMAGE=${GRIST_IMAGE:-grist-merged:local}
+GRIST_IMAGE=${GRIST_IMAGE:-grist-core:local}
 require_images $(runtime_images)
 docker image inspect "$GRIST_IMAGE" >/dev/null 2>&1 ||
     fail "the Grist image $GRIST_IMAGE is missing; run ./build-grist-image.sh first"

@@ -12,7 +12,7 @@ GRIST_SITE_DOMAIN=${GRIST_SITE_DOMAIN:?GRIST_SITE_DOMAIN must be set explicitly,
 PUBLIC_PORT=${PUBLIC_PORT:-443}
 LDAP_PORT=${LDAP_PORT:-3890}
 LLDAP_WEB_PORT=${LLDAP_WEB_PORT:-17170}
-GRIST_IMAGE=${GRIST_IMAGE:-grist-merged:local}
+GRIST_IMAGE=${GRIST_IMAGE:-grist-core:local}
 GRIST_ADMIN_EMAIL=${GRIST_ADMIN_EMAIL:?GRIST_ADMIN_EMAIL must be set explicitly, for example you@example.com}
 case "$GRIST_ADMIN_EMAIL" in
     *@*) ;;

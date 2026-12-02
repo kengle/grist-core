@@ -14,7 +14,7 @@ require_docker
 
 [ -f .env ] || fail ".env is missing; run ./init.sh first"
 . ./.env
-GRIST_IMAGE=${GRIST_IMAGE:-grist-merged:local}
+GRIST_IMAGE=${GRIST_IMAGE:-grist-core:local}
 
 say "== base images"
 require_images $(build_base_images)
